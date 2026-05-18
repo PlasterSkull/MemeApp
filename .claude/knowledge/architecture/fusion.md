@@ -28,6 +28,22 @@ using (Invalidation.Begin())
 Calls inside `Invalidation.Begin()` complete synchronously without executing the method body.
 They only mark the matching cache entries as stale.
 
+## EF Core Integration
+
+All `DbContext` classes tied to domain entities must inherit from `DbContextBase` (`ActualLab.Fusion.EntityFramework`):
+
+```csharp
+public class AppDbContext(DbContextOptions<AppDbContext> options)
+    : DbContextBase(options)
+{
+    public DbSet<Meme> Memes => Set<Meme>();
+    public DbSet<Tag> Tags => Set<Tag>();
+}
+```
+
+`DbContextBase` wires up Fusion's operation log and invalidation tracking.
+Without it, mutations won't propagate invalidation correctly across distributed nodes.
+
 ## Session / Auth
 
 - `Session` is passed as a method parameter (never stored in a field)
