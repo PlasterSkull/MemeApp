@@ -33,12 +33,20 @@
     <File Path=".claude/knowledge/code-style/naming.md" />
     <File Path=".claude/knowledge/code-style/file-namespace.md" />
     <File Path=".claude/knowledge/code-style/di-modules.md" />
-    <File Path=".claude/knowledge/code-style/fusion.md" />
     <File Path=".claude/knowledge/code-style/async.md" />
     <File Path=".claude/knowledge/code-style/formatting.md" />
     <File Path=".claude/knowledge/code-style/blazor-ui.md" />
     <File Path=".claude/knowledge/code-style/strongly-typed-id.md" />
     <File Path=".claude/knowledge/code-style/testing.md" />
+  </Folder>
+  <Folder Name="/.claude/knowledge/code-style/fusion/">
+    <File Path=".claude/knowledge/code-style/fusion/README.md" />
+    <File Path=".claude/knowledge/code-style/fusion/interfaces.md" />
+    <File Path=".claude/knowledge/code-style/fusion/implementation.md" />
+    <File Path=".claude/knowledge/code-style/fusion/invalidation.md" />
+    <File Path=".claude/knowledge/code-style/fusion/registration.md" />
+    <File Path=".claude/knowledge/code-style/fusion/session-auth.md" />
+    <File Path=".claude/knowledge/code-style/fusion/blazor.md" />
   </Folder>
   <Folder Name="/cmd/" />
   <Folder Name="/src/" />
