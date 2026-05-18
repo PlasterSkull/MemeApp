@@ -17,6 +17,7 @@
 | Public method | PascalCase | `GetAsync`, `AddTagAsync` |
 | Public property | PascalCase | `CreatedAt`, `MediaType` |
 | Private field | `_camelCase` | `_repository`, `_logger` |
+| Primary constructor parameter (service) | `_camelCase` | `_dbFactory`, `_auth` |
 | Local variable | camelCase | `meme`, `tagSlug` |
 | Parameter | camelCase | `memeId`, `cancellationToken` |
 | Const | PascalCase | `MaxTagLength` |

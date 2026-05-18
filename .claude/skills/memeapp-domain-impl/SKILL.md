@@ -19,6 +19,7 @@ Aggregate folders inside projects are **plural** (e.g., `Memes/`, `Tags/`, not `
 src/dotnet/Domains/<Name>/
 ├── MemeApp.<Name>.Contracts/
 │   ├── MemeApp.<Name>.Contracts.csproj
+│   ├── GlobalUsings.cs
 │   ├── <PrimaryAggregates>/
 │   │   ├── Models/
 │   │   │   ├── <PrimaryAggregate>.cs
@@ -77,7 +78,19 @@ namespace MemeApp.<Name>.Core;
 
 ## GlobalUsings.cs
 
-Place in project root of `MemeApp.<Name>.Core`. Reduces per-file usings:
+**Contracts** — place in project root of `MemeApp.<Name>.Contracts`:
+
+```csharp
+// Contracts/GlobalUsings.cs
+global using ActualLab.CommandR;
+global using ActualLab.CommandR.Configuration;
+global using ActualLab.Fusion;
+global using ActualLab.Rpc;
+global using MemeApp.Common;
+global using PlasterSkull.Framework.Core;
+```
+
+**Core** — place in project root of `MemeApp.<Name>.Core`:
 
 ```csharp
 // Core/GlobalUsings.cs
@@ -96,7 +109,7 @@ Add more as needed for commonly used types in the domain.
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
-    <ProjectReference Include="..\..\..\..\Shared\MemeApp.Common\MemeApp.Common.csproj" />
+    <ProjectReference Include="..\..\..\Shared\MemeApp.Common\MemeApp.Common.csproj" />
   </ItemGroup>
 </Project>
 ```
@@ -111,7 +124,6 @@ Add more as needed for commonly used types in the domain.
     <PackageReference Include="ActualLab.Fusion.EntityFramework.Npgsql" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\..\..\Shared\MemeApp.Common\MemeApp.Common.csproj" />
     <ProjectReference Include="..\MemeApp.<Name>.Contracts\MemeApp.<Name>.Contracts.csproj" />
   </ItemGroup>
 </Project>
@@ -230,34 +242,41 @@ public interface I<Aggregate>BackendService : IComputeService, IBackendService
 
 ## Implementation
 
-All methods must be `virtual` (both `[ComputeMethod]` and `[CommandHandler]`):
+All methods must be `virtual` (both `[ComputeMethod]` and `[CommandHandler]`).
+Services inherit `DbServiceBase<<Name>DbContext>` from `ActualLab.Fusion.EntityFramework`:
 
 ```csharp
 namespace MemeApp.<Name>.Core;
 
 public class <Aggregate>BackendService(IDbContextFactory<<Name>DbContext> dbFactory)
-    : I<Aggregate>BackendService
+    : DbServiceBase<<Name>DbContext>(dbFactory), I<Aggregate>BackendService
 {
     public virtual async Task<<Aggregate>?> GetAsync(<Aggregate>Id id, CancellationToken cancellationToken)
     {
-        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-        var entity = await db.<Aggregates>.FindAsync([id.Value], cancellationToken);
+        var dbContext = await DbHub.CreateDbContext(cancellationToken).ConfigureAwait(false);
+        await using var __ = dbContext.ConfigureAwait(false);
+
+        var entity = await dbContext.<Aggregates>.FindAsync([id.Value], cancellationToken).ConfigureAwait(false);
         return entity?.ToModel();
     }
 
     public virtual async Task<ImmutableList<<Aggregate>>> ListAsync(CancellationToken cancellationToken)
     {
-        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-        var entities = await db.<Aggregates>.ToListAsync(cancellationToken);
+        var dbContext = await DbHub.CreateDbContext(cancellationToken).ConfigureAwait(false);
+        await using var __ = dbContext.ConfigureAwait(false);
+
+        var entities = await dbContext.<Aggregates>.ToListAsync(cancellationToken).ConfigureAwait(false);
         return entities.Select(e => e.ToModel()).ToImmutableList();
     }
 
     public virtual async Task<<Aggregate>> AddAsync(Add<Aggregate>Command command, CancellationToken cancellationToken)
     {
-        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var dbContext = await DbHub.CreateDbContext(cancellationToken).ConfigureAwait(false);
+        await using var __ = dbContext.ConfigureAwait(false);
+
         var entity = new Db<Aggregate> { Id = <Aggregate>Id.New().Value };
-        db.<Aggregates>.Add(entity);
-        await db.SaveChangesAsync(cancellationToken);
+        dbContext.<Aggregates>.Add(entity);
+        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         new <Aggregate>AddedEvent(new <Aggregate>Id(entity.Id)).EnqueueAfterCompletion();
 
@@ -269,10 +288,12 @@ public class <Aggregate>BackendService(IDbContextFactory<<Name>DbContext> dbFact
 
     public virtual async Task DeleteAsync(Delete<Aggregate>Command command, CancellationToken cancellationToken)
     {
-        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-        await db.<Aggregates>
+        var dbContext = await DbHub.CreateDbContext(cancellationToken).ConfigureAwait(false);
+        await using var __ = dbContext.ConfigureAwait(false);
+
+        await dbContext.<Aggregates>
             .Where(x => x.Id == command.Id.Value)
-            .ExecuteDeleteAsync(cancellationToken);
+            .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
 
         using (Invalidation.Begin())
         {
@@ -329,9 +350,10 @@ public class <Name>Module : AppModule { }
 
 ## Checklist
 
-- [ ] `.csproj` created: Contracts (Common ref) + Core (generators + Fusion.EF.Npgsql + ProjectRefs)
+- [ ] `.csproj` created: Contracts (Common ref) + Core (generators + Fusion.EF.Npgsql + Contracts ref)
 - [ ] `MemoryPack.Generator` in `Directory.Packages.props` if not present
-- [ ] `GlobalUsings.cs` in Core root with common usings
+- [ ] `GlobalUsings.cs` in Contracts root (ActualLab.CommandR, CommandR.Configuration, Fusion, Rpc, MemeApp.Common, PlasterSkull.Framework.Core)
+- [ ] `GlobalUsings.cs` in Core root (Immutable, Fusion, EF, Contracts namespace)
 - [ ] Projects added to `MemeApp.slnx` + knowledge folder entry
 - [ ] `project/README.md` updated with domain spec link
 - [ ] All files in Contracts: `namespace MemeApp.<Name>.Contracts;`
@@ -341,6 +363,9 @@ public class <Name>Module : AppModule { }
 - [ ] Each interface: `IComputeService` + `IBackendService`, suffix `BackendService`
 - [ ] `[CommandHandler]` on interface methods (not implementation)
 - [ ] All methods `virtual` in implementation
+- [ ] Services inherit `DbServiceBase<<Name>DbContext>(dbFactory)`
+- [ ] Context created via `DbHub.CreateDbContext(cancellationToken).ConfigureAwait(false)`
+- [ ] `await using var __ = dbContext.ConfigureAwait(false);` after every context creation
 - [ ] Commands: typed records implementing `ICommand<T>` or `ICommand`
 - [ ] Events: `EventCommand, INotifyCommand` — only if spec lists them
 - [ ] `Invalidation.Begin()` in every mutation
@@ -349,5 +374,4 @@ public class <Name>Module : AppModule { }
 - [ ] DI modules: `DatabaseModule`, `<Aggregate>Module`, `<Name>Module`
 - [ ] `<Aggregate>Module`: `[DependsOn<DatabaseModule>]`
 - [ ] `<Name>Module`: depends on all aggregate modules
-- [ ] `IDbContextFactory<<Name>DbContext>` — domain-specific, not generic
 - [ ] `CancellationToken` last, no `= default`

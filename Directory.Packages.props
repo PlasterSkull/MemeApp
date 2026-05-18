@@ -53,6 +53,7 @@
     <PackageVersion Include="MudBlazor" Version="9.4.0" />
     <!-- Build -->
     <PackageVersion Include="Microsoft.Build.Utilities.Core" Version="18.4.0" />
+    <PackageVersion Include="MemoryPack.Generator" Version="1.21.3" />
   </ItemGroup>
   <!--
     MAUI is not fully compatible with centralized packages management:

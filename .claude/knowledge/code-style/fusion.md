@@ -28,11 +28,11 @@ Rules:
 ## Service Implementation
 
 ```csharp
-public class MemeService(IDbContextFactory<AppDbContext> dbFactory) : IMemeService
+public class MemeService(IDbContextFactory<AppDbContext> _dbFactory) : IMemeService
 {
     public virtual async Task<Meme?> GetAsync(MemeId id, CancellationToken cancellationToken)
     {
-        await using var dbContext = await dbFactory.CreateDbContextAsync(cancellationToken);
+        await using var dbContext = await _dbFactory.CreateDbContextAsync(cancellationToken);
         var meme = await dbContext.Memes.FindAsync([id.Value], cancellationToken);
         return meme?.ToDto();
     }
@@ -50,7 +50,7 @@ Rules:
 ```csharp
 public async Task DeleteAsync(MemeId id, CancellationToken cancellationToken)
 {
-    await using var dbContext = await dbFactory.CreateDbContextAsync(cancellationToken);
+    await using var dbContext = await _dbFactory.CreateDbContextAsync(cancellationToken);
     await dbContext.Memes.Where(meme => meme.Id == id.Value).ExecuteDeleteAsync(cancellationToken);
 
     using (Invalidation.Begin())

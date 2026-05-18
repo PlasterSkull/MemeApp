@@ -1,3 +1,4 @@
+using ActualLab.Fusion;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -10,12 +11,12 @@ public static class ModuleApplicationExtensions
     public static IServiceCollection AddModules<TRootModule>(
         this IServiceCollection services,
         IConfiguration configuration,
-        IHostEnvironment hostEnvironment)
+        IHostEnvironment hostEnvironment,
+        FusionBuilder fusionBuilder)
         where TRootModule : AppModule
     {
         var ordered = TopologicalSort(typeof(TRootModule));
 
-        var fusionBuilder = services.AddFusion();
         var context = new ModuleContext
         {
             Services = services,
