@@ -35,7 +35,7 @@ Prefer primary constructors when the constructor has no logic — only field ass
 
 ```csharp
 // Preferred
-public class MemeService(IDbContextFactory<AppDbContext> dbFactory) : IMemeService
+public class MemeService(IDbContextFactory<AppDbContext> _dbFactory) : IMemeService
 {
     // ...
 }
@@ -50,6 +50,25 @@ public class MemeService : IMemeService
         _dbFactory = dbFactory ?? throw new ArgumentNullException(nameof(dbFactory));
     }
 }
+```
+
+### Record types — closing parenthesis
+
+Closing `)` stays on the **last parameter's line**, not on a new line:
+
+```csharp
+// Correct
+public record Meme(
+    MemeId Id,
+    string? Title,
+    DateTime CreatedAt);
+
+// Wrong
+public record Meme(
+    MemeId Id,
+    string? Title,
+    DateTime CreatedAt
+);
 ```
 
 ## Expression Bodies
@@ -121,6 +140,23 @@ var results = new List<Meme>();
 // ... build ...
 return results.ToImmutableList();
 ```
+
+## Enums
+
+Always specify underlying type via inheritance. Always assign explicit values:
+
+```csharp
+public enum MediaType : byte
+{
+    Photo = 1,
+    Video = 2,
+    Gif = 3,
+}
+```
+
+Rules:
+- Underlying type declared (`: byte`, `: int`, `: short`, etc.) — never rely on implicit `int`
+- Every member gets explicit value — no implicit 0/1/2/…
 
 ## Other
 

@@ -38,54 +38,40 @@ Rules:
 
 ## Service Implementation
 
-Class inherits `DbServiceBase<TDbContext>` first, then the interface. One base per line:
+Class inherits interface only. One base per line:
 
 ```csharp
-public class MemeBackendService(IServiceProvider _serviceProvider)
-    : DbServiceBase<MemesDbContext>(_serviceProvider)
-    , IMemeBackendService
+public class SomeBackendService(IDependency _dependency)
+    : ISomeBackendService
 {
-    public virtual async Task<Meme?> GetAsync(MemeId id, CancellationToken cancellationToken)
+    public virtual async Task<Something?> GetAsync(SomethingId id, CancellationToken cancellationToken)
     {
-        var dbContext = await DbHub.CreateDbContext(cancellationToken).ConfigureAwait(false);
-        await using var __ = dbContext.ConfigureAwait(false);
-
-        var entity = await dbContext.Memes.FindAsync([id.Value], cancellationToken).ConfigureAwait(false);
-        return entity?.ToModel();
+        return await _dependency.FindAsync(id.Value, cancellationToken).ConfigureAwait(false);
     }
 
-    public virtual async Task<ImmutableList<Meme>> ListAsync(CancellationToken cancellationToken)
+    public virtual async Task<ImmutableList<Something>> ListAsync(CancellationToken cancellationToken)
     {
-        var dbContext = await DbHub.CreateDbContext(cancellationToken).ConfigureAwait(false);
-        await using var __ = dbContext.ConfigureAwait(false);
-
-        var entities = await dbContext.Memes.ToListAsync(cancellationToken).ConfigureAwait(false);
-        return entities.Select(entity => entity.ToModel()).ToImmutableList();
+        var items = await _dependency.GetAllAsync(cancellationToken).ConfigureAwait(false);
+        return items.Select(item => item.ToModel()).ToImmutableList();
     }
 }
 ```
 
 Rules:
-- `DbServiceBase<TDbContext>` before interface — always this order
-- Primary constructor takes `IServiceProvider _serviceProvider`, passed to base
 - All methods `virtual` — both `[ComputeMethod]` and `[CommandHandler]`
-- DbContext via `DbHub.CreateDbContext(ct)` — not `IDbContextFactory`
-- Always `await using var __ = dbContext.ConfigureAwait(false)` immediately after creation
 - `ConfigureAwait(false)` on every await
+- Primary constructor params use `_camelCase`
+
+> **Domain services with EF Core** use `DbServiceBase<TDbContext>` — see `memeapp-domain-impl` skill for that pattern.
 
 ---
 
 ## Invalidation
 
 ```csharp
-public virtual async Task DeleteAsync(DeleteMemeCommand command, CancellationToken cancellationToken)
+public virtual async Task DeleteAsync(DeleteSomethingCommand command, CancellationToken cancellationToken)
 {
-    var dbContext = await DbHub.CreateDbContext(cancellationToken).ConfigureAwait(false);
-    await using var __ = dbContext.ConfigureAwait(false);
-
-    await dbContext.Memes
-        .Where(entity => entity.Id == command.Id.Value)
-        .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+    await _dependency.DeleteAsync(command.Id.Value, cancellationToken).ConfigureAwait(false);
 
     using (Invalidation.Begin())
     {
