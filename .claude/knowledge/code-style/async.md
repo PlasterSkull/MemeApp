@@ -35,8 +35,7 @@ var meme = await _service.GetAsync(id);
 
 ## ConfigureAwait
 
-No `ConfigureAwait(false)` in application code (only in library code).
-This project is application-layer, not a library.
+Use `ConfigureAwait(false)` on every `await` — **except** Blazor UI components and their methods (Blazor requires the synchronization context for UI updates).
 
 ## Parallel Work
 
