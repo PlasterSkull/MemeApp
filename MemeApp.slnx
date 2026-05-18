@@ -37,6 +37,7 @@
     <File Path=".claude/knowledge/code-style/async.md" />
     <File Path=".claude/knowledge/code-style/formatting.md" />
     <File Path=".claude/knowledge/code-style/blazor-ui.md" />
+    <File Path=".claude/knowledge/code-style/strongly-typed-id.md" />
     <File Path=".claude/knowledge/code-style/testing.md" />
   </Folder>
   <Folder Name="/cmd/" />

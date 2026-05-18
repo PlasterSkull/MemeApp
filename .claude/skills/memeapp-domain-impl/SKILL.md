@@ -221,7 +221,9 @@ Raised inside command handlers via `EnqueueAfterCompletion()` — fires after tr
 ```csharp
 namespace MemeApp.<Name>.Contracts;
 
-public interface I<Aggregate>BackendService : IComputeService, IBackendService
+public interface I<Aggregate>BackendService 
+    : IComputeService
+    , IBackendService
 {
     [ComputeMethod]
     Task<<Aggregate>?> GetAsync(<Aggregate>Id id, CancellationToken cancellationToken);
@@ -248,8 +250,9 @@ Services inherit `DbServiceBase<<Name>DbContext>` from `ActualLab.Fusion.EntityF
 ```csharp
 namespace MemeApp.<Name>.Core;
 
-public class <Aggregate>BackendService(IDbContextFactory<<Name>DbContext> dbFactory)
-    : DbServiceBase<<Name>DbContext>(dbFactory), I<Aggregate>BackendService
+public class <Aggregate>BackendService(IServiceProvider _serviceProvider)
+    : DbServiceBase<<Name>DbContext>(_serviceProvider)
+    , I<Aggregate>BackendService
 {
     public virtual async Task<<Aggregate>?> GetAsync(<Aggregate>Id id, CancellationToken cancellationToken)
     {
