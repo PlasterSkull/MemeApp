@@ -6,109 +6,131 @@ See also: `.claude/knowledge/architecture/fusion.md` for conceptual overview.
 
 ## Service Interface
 
+Interface inherits `IComputeService` first, then `IBackendService`. One base per line:
+
 ```csharp
-public interface IMemeService : IComputeService
+public interface IMemeBackendService
+    : IComputeService
+    , IBackendService
 {
     [ComputeMethod]
     Task<Meme?> GetAsync(MemeId id, CancellationToken cancellationToken);
 
     [ComputeMethod]
-    Task<ImmutableList<Meme>> ListByTagAsync(string tag, CancellationToken cancellationToken);
+    Task<ImmutableList<Meme>> ListAsync(CancellationToken cancellationToken);
+
+    [CommandHandler]
+    Task<Meme> AddAsync(AddMemeCommand command, CancellationToken cancellationToken);
+
+    [CommandHandler]
+    Task DeleteAsync(DeleteMemeCommand command, CancellationToken cancellationToken);
 }
 ```
 
 Rules:
-- Extend `IComputeService`
-- `[ComputeMethod]` on every reactive method
+- `IComputeService` before `IBackendService` — always this order
+- `[ComputeMethod]` on reactive query methods
+- `[CommandHandler]` on mutation methods — on the **interface**, not implementation
 - Return `Task<T>` — never `ValueTask`, never plain `T`
-- `CancellationToken cancellationToken` always last — **no `= default`**, callers must pass it explicitly
+- `CancellationToken cancellationToken` always last — **no `= default`**
 
 ---
 
 ## Service Implementation
 
+Class inherits `DbServiceBase<TDbContext>` first, then the interface. One base per line:
+
 ```csharp
-public class MemeService(IDbContextFactory<AppDbContext> _dbFactory) : IMemeService
+public class MemeBackendService(IServiceProvider _serviceProvider)
+    : DbServiceBase<MemesDbContext>(_serviceProvider)
+    , IMemeBackendService
 {
     public virtual async Task<Meme?> GetAsync(MemeId id, CancellationToken cancellationToken)
     {
-        await using var dbContext = await _dbFactory.CreateDbContextAsync(cancellationToken);
-        var meme = await dbContext.Memes.FindAsync([id.Value], cancellationToken);
-        return meme?.ToDto();
+        var dbContext = await DbHub.CreateDbContext(cancellationToken).ConfigureAwait(false);
+        await using var __ = dbContext.ConfigureAwait(false);
+
+        var entity = await dbContext.Memes.FindAsync([id.Value], cancellationToken).ConfigureAwait(false);
+        return entity?.ToModel();
+    }
+
+    public virtual async Task<ImmutableList<Meme>> ListAsync(CancellationToken cancellationToken)
+    {
+        var dbContext = await DbHub.CreateDbContext(cancellationToken).ConfigureAwait(false);
+        await using var __ = dbContext.ConfigureAwait(false);
+
+        var entities = await dbContext.Memes.ToListAsync(cancellationToken).ConfigureAwait(false);
+        return entities.Select(entity => entity.ToModel()).ToImmutableList();
     }
 }
 ```
 
 Rules:
-- Computed methods must be `virtual` (Fusion proxy overrides them)
-- Primary constructor preferred when no constructor logic
+- `DbServiceBase<TDbContext>` before interface — always this order
+- Primary constructor takes `IServiceProvider _serviceProvider`, passed to base
+- All methods `virtual` — both `[ComputeMethod]` and `[CommandHandler]`
+- DbContext via `DbHub.CreateDbContext(ct)` — not `IDbContextFactory`
+- Always `await using var __ = dbContext.ConfigureAwait(false)` immediately after creation
+- `ConfigureAwait(false)` on every await
 
 ---
 
 ## Invalidation
 
 ```csharp
-public async Task DeleteAsync(MemeId id, CancellationToken cancellationToken)
+public virtual async Task DeleteAsync(DeleteMemeCommand command, CancellationToken cancellationToken)
 {
-    await using var dbContext = await _dbFactory.CreateDbContextAsync(cancellationToken);
-    await dbContext.Memes.Where(meme => meme.Id == id.Value).ExecuteDeleteAsync(cancellationToken);
+    var dbContext = await DbHub.CreateDbContext(cancellationToken).ConfigureAwait(false);
+    await using var __ = dbContext.ConfigureAwait(false);
+
+    await dbContext.Memes
+        .Where(entity => entity.Id == command.Id.Value)
+        .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
 
     using (Invalidation.Begin())
     {
-        _ = GetAsync(id, default);
-        _ = ListByTagAsync(default!, default);  // invalidate all tag lists
+        _ = GetAsync(command.Id, default);
+        _ = ListAsync(default);
     }
 }
 ```
 
 Rules:
 - `Invalidation.Begin()` — not `Computed.Invalidate()`
-- Inside `Invalidation.Begin()` pass `default` for `cancellationToken` — calls are synchronous no-ops
-- Calls inside `Invalidation.Begin()` only mark cache entries stale, method body does not execute
+- Inside `Invalidation.Begin()` pass `default` for `CancellationToken`
+- Calls inside `Invalidation.Begin()` are synchronous no-ops — only mark cache stale
 
 ---
 
 ## Service Registration
 
 ```csharp
-var fusion = services.AddFusion();
-fusion.AddService<IMemeService, MemeService>();
+context.FusionBuilder.AddService<IMemeBackendService, MemeBackendService>();
 ```
 
 ---
 
 ## Session / Auth
 
-When a method's result depends on who is calling, pass `Session` as first parameter:
+When result depends on the caller, pass `Session` as first parameter:
 
 ```csharp
-public interface IMemeService : IComputeService
+public interface IMemeBackendService
+    : IComputeService
+    , IBackendService
 {
     [ComputeMethod]
     Task<ImmutableList<Meme>> GetMyMemesAsync(
         Session session,
         CancellationToken cancellationToken);
 }
-
-public class MemeService : IMemeService
-{
-    private readonly IAuth _auth;
-
-    public virtual async Task<ImmutableList<Meme>> GetMyMemesAsync(
-        Session session,
-        CancellationToken cancellationToken)
-    {
-        var user = await _auth.GetUser(session, cancellationToken).Require();
-        // result auto-invalidates when user signs out
-        return await GetForUserAsync(user.Id, cancellationToken);
-    }
-}
 ```
 
 Rules:
 - `Session` before all other params, before `CancellationToken`
 - Never store `Session` in a field — always pass through call chain
-- `.Require()` throws if not authenticated; `.Require(User.MustBeAuthenticated)` also checks auth status
+- `.Require()` throws if not authenticated
+- `.Require(User.MustBeAuthenticated)` also checks auth status
 
 ---
 
