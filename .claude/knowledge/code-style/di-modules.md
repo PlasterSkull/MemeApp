@@ -1,18 +1,32 @@
 # DI and Module Registration
 
-## AddModules
+## ModulesKeeper
 
-All modules registered via `AddModules` in `MemeApp.Common`.
+All modules wired via `ModulesKeeper` in `MemeApp.Common`.
 Topological sort + cycle detection handle ordering automatically.
 Never manually order module registration calls.
 
+Three-phase lifecycle — call in this order:
+
 ```csharp
-services.AddModules(modules =>
-{
-    modules.Add<MemeDataModule>();
-    modules.Add<UsersModule>();
-    modules.Add<InfrastructureModule>();
-});
+var fusionBuilder = services.AddFusion();
+var keeper = ModulesKeeper.Create<AppRootModule>(services, configuration, hostEnvironment, fusionBuilder);
+
+await keeper.ExecutePreActionsAsync();      // before DI registration
+keeper.ApplyServicesConfiguration();        // DI registration
+
+var host = builder.Build();
+
+await keeper.ExecutePostActionsAsync(host.Services);  // after IServiceProvider built
+await host.RunAsync();
+```
+
+Modules override virtual methods on `AppModule` to participate in each phase:
+
+```csharp
+public override void ConfigureServices(ModuleContext context) { ... }
+public override Task ExecutePreActionsAsync(ModuleContext context, CancellationToken cancellationToken) { ... }
+public override Task ExecutePostActionsAsync(IServiceProvider serviceProvider, CancellationToken cancellationToken) { ... }
 ```
 
 ## Rules
