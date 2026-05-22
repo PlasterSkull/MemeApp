@@ -19,18 +19,6 @@ public readonly partial struct MemeId
 {
     public bool IsNone => this == Empty;
 }
-
-[StronglyTypedId(Template.Long)]
-public readonly partial struct TagId
-{
-    public bool IsNone => this == Empty;
-}
-
-[StronglyTypedId(Template.Long)]
-public readonly partial struct CollectionId
-{
-    public bool IsNone => this == Empty;
-}
 ```
 
 Rules:
@@ -46,5 +34,5 @@ Rules:
 - Service method parameters and return types
 
 **Do NOT use strongly typed IDs:**
-- EF Core entity model classes — use `Guid` there for ORM compatibility
+- EF Core entity model classes — use primitive types for ORM compatibility
 - Database migrations

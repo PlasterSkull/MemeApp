@@ -11,6 +11,8 @@ Given an approved domain spec, create the full `src/dotnet/Domains/<Name>/` stru
 
 **Prerequisite:** approved spec from `memeapp-domain-spec`. Do NOT start without one.
 
+For any style questions not covered here, see `.claude/knowledge/code-style/README.md`.
+
 ## Project Structure
 
 Aggregate folders inside projects are **plural** (e.g., `Memes/`, `Tags/`, not `Meme/`, `Tag/`).
@@ -45,23 +47,23 @@ src/dotnet/Domains/<Name>/
     ├── GlobalUsings.cs
     ├── Database/
     │   ├── Context/
-    │   │   ├── <Name>DbContext.cs
-    │   │   ├── <Name>DbContextMigrator.cs
-    │   │   └── <Name>DbContextSettings.cs
+    │   │   ├── <Name>DbContext.cs          (internal)
+    │   │   ├── <Name>DbContextMigrator.cs  (internal)
+    │   │   └── <Name>DbContextSettings.cs  (internal)
     │   ├── Projections/
-    │   │   ├── Db<PrimaryAggregate>.cs
-    │   │   ├── Db<RelatedAggregate>.cs
-    │   │   └── Db<Left><Right>.cs     (join table per many-to-many)
-    │   ├── Extensions/    (optional)
-    │   ├── Seed/          (optional)
-    │   └── DatabaseModule.cs
+    │   │   ├── Db<PrimaryAggregate>.cs     (internal)
+    │   │   ├── Db<RelatedAggregate>.cs     (internal)
+    │   │   └── Db<Left><Right>.cs          (internal, join table per many-to-many)
+    │   ├── Extensions/    (optional, internal)
+    │   ├── Seed/          (optional, internal)
+    │   └── DatabaseModule.cs               (public — DI module)
     ├── <PrimaryAggregates>/
-    │   ├── <PrimaryAggregate>BackendService.cs
-    │   └── <PrimaryAggregate>Module.cs
+    │   ├── <PrimaryAggregate>BackendService.cs  (internal)
+    │   └── <PrimaryAggregate>Module.cs          (public — DI module)
     ├── <RelatedAggregates>/
-    │   ├── <RelatedAggregate>BackendService.cs
-    │   └── <RelatedAggregate>Module.cs
-    └── <Name>Module.cs
+    │   ├── <RelatedAggregate>BackendService.cs  (internal)
+    │   └── <RelatedAggregate>Module.cs          (public — DI module)
+    └── <Name>Module.cs                          (public — DI module)
 ```
 
 ## Namespaces
@@ -99,8 +101,6 @@ global using ActualLab.Fusion;
 global using Microsoft.EntityFrameworkCore;
 global using MemeApp.<Name>.Contracts;
 ```
-
-Add more as needed for commonly used types in the domain.
 
 ## .csproj Files
 
@@ -158,24 +158,21 @@ Add to `.claude/knowledge/project/README.md`:
 
 ## Key Naming Rules
 
+Domain-specific naming (general rules in `code-style/naming.md`):
+
 | Artifact | Pattern | Example |
 |----------|---------|---------|
 | Domain folder | PascalCase plural noun | `Memes` |
 | Aggregate subfolder | PascalCase plural noun | `Memes/`, `Tags/` |
 | Project | `MemeApp.<Name>.Contracts` / `.Core` | `MemeApp.Memes.Contracts` |
-| Namespace | `MemeApp.<Name>.Contracts` / `.Core` | flat, no sub-namespaces |
 | Interface | `I<Aggregate>BackendService` | `IMemeBackendService` |
-| Implementation | `<Aggregate>BackendService` | `MemeBackendService` |
-| Aggregate model | `<Aggregate>` (no Dto suffix) | `Meme` |
-| Strongly typed ID | `<Aggregate>Id` | `MemeId` |
-| Command | `<Verb><Aggregate>Command` | `AddMemeCommand` |
-| Event | `<Aggregate><Verb>Event` | `MemeAddedEvent` |
-| DB projection | `Db<Aggregate>` | `DbMeme` |
-| Join table | `Db<Left><Right>` | `DbMemeTag` |
-| DbContext | `<Name>DbContext` | `MemesDbContext` |
-| Database DI module | `DatabaseModule` | `DatabaseModule` |
-| Aggregate DI module | `<Aggregate>Module` | `MemeModule` |
-| Root DI module | `<Name>Module` | `MemesModule` |
+| Implementation | `<Aggregate>BackendService` (internal) | `MemeBackendService` |
+| DB projection | `Db<Aggregate>` (internal) | `DbMeme` |
+| Join table | `Db<Left><Right>` (internal) | `DbMemeTag` |
+| DbContext | `<Name>DbContext` (internal) | `MemesDbContext` |
+| Database DI module | `DatabaseModule` (public) | `DatabaseModule` |
+| Aggregate DI module | `<Aggregate>Module` (public) | `MemeModule` |
+| Root DI module | `<Name>Module` (public) | `MemesModule` |
 
 ## Aggregate Model + ID
 
@@ -185,12 +182,12 @@ namespace MemeApp.<Name>.Contracts;
 public record <Aggregate>(
     <Aggregate>Id Id,
     string? Title,
-    DateTime CreatedAt
-);
+    DateTime CreatedAt);
 
-public readonly record struct <Aggregate>Id(Guid Value)
+[StronglyTypedId(Template.<X>)]  // Template from spec: Guid / Long / Int / String
+public readonly partial struct <Aggregate>Id
 {
-    public static <Aggregate>Id New() => new(Guid.NewGuid());
+    public bool IsNone => this == Empty;
 }
 ```
 
@@ -221,7 +218,7 @@ Raised inside command handlers via `EnqueueAfterCompletion()` — fires after tr
 ```csharp
 namespace MemeApp.<Name>.Contracts;
 
-public interface I<Aggregate>BackendService 
+public interface I<Aggregate>BackendService
     : IComputeService
     , IBackendService
 {
@@ -244,15 +241,15 @@ public interface I<Aggregate>BackendService
 
 ## Implementation
 
-All methods must be `virtual` (both `[ComputeMethod]` and `[CommandHandler]`).
-Services inherit `DbServiceBase<<Name>DbContext>` from `ActualLab.Fusion.EntityFramework`:
+All methods `virtual`. Service implementations `internal`.
+Inherit `DbServiceBase<<Name>DbContext>` from `ActualLab.Fusion.EntityFramework`.
+Two-line context pattern: first line awaits creation with `ConfigureAwait(false)`, second line ensures disposal also runs without sync context:
 
 ```csharp
 namespace MemeApp.<Name>.Core;
 
-public class <Aggregate>BackendService(IServiceProvider _serviceProvider)
-    : DbServiceBase<<Name>DbContext>(_serviceProvider)
-    , I<Aggregate>BackendService
+internal class <Aggregate>BackendService(IDbContextFactory<<Name>DbContext> _dbFactory)
+    : DbServiceBase<<Name>DbContext>(_dbFactory), I<Aggregate>BackendService
 {
     public virtual async Task<<Aggregate>?> GetAsync(<Aggregate>Id id, CancellationToken cancellationToken)
     {
@@ -269,7 +266,7 @@ public class <Aggregate>BackendService(IServiceProvider _serviceProvider)
         await using var __ = dbContext.ConfigureAwait(false);
 
         var entities = await dbContext.<Aggregates>.ToListAsync(cancellationToken).ConfigureAwait(false);
-        return entities.Select(e => e.ToModel()).ToImmutableList();
+        return entities.Select(entity => entity.ToModel()).ToImmutableList();
     }
 
     public virtual async Task<<Aggregate>> AddAsync(Add<Aggregate>Command command, CancellationToken cancellationToken)
@@ -284,7 +281,9 @@ public class <Aggregate>BackendService(IServiceProvider _serviceProvider)
         new <Aggregate>AddedEvent(new <Aggregate>Id(entity.Id)).EnqueueAfterCompletion();
 
         using (Invalidation.Begin())
+        {
             _ = ListAsync(default);
+        }
 
         return entity.ToModel();
     }
@@ -295,7 +294,7 @@ public class <Aggregate>BackendService(IServiceProvider _serviceProvider)
         await using var __ = dbContext.ConfigureAwait(false);
 
         await dbContext.<Aggregates>
-            .Where(x => x.Id == command.Id.Value)
+            .Where(entity => entity.Id == command.Id.Value)
             .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
 
         using (Invalidation.Begin())
@@ -312,7 +311,7 @@ public class <Aggregate>BackendService(IServiceProvider _serviceProvider)
 ```csharp
 namespace MemeApp.<Name>.Core;
 
-public class Db<Aggregate>
+internal class Db<Aggregate>
 {
     public Guid Id { get; set; }
     // flat CLR types only — no domain records/value objects
@@ -321,6 +320,8 @@ public class Db<Aggregate>
 ```
 
 ## DI Modules
+
+DI modules are always `public`. All other Core types are `internal`.
 
 ```csharp
 namespace MemeApp.<Name>.Core;
@@ -341,7 +342,7 @@ public class <Aggregate>Module : AppModule
 {
     public override void ConfigureServices(ModuleContext context)
     {
-        context.FusionBuilder.AddService<I<Aggregate>BackendService, <Aggregate>BackendService>();
+        context.FusionBuilder.AddServer<I<Aggregate>BackendService, <Aggregate>BackendService>();
     }
 }
 
@@ -353,28 +354,35 @@ public class <Name>Module : AppModule { }
 
 ## Checklist
 
+**Scaffolding:**
 - [ ] `.csproj` created: Contracts (Common ref) + Core (generators + Fusion.EF.Npgsql + Contracts ref)
 - [ ] `MemoryPack.Generator` in `Directory.Packages.props` if not present
-- [ ] `GlobalUsings.cs` in Contracts root (ActualLab.CommandR, CommandR.Configuration, Fusion, Rpc, MemeApp.Common, PlasterSkull.Framework.Core)
-- [ ] `GlobalUsings.cs` in Core root (Immutable, Fusion, EF, Contracts namespace)
+- [ ] `GlobalUsings.cs` in Contracts root
+- [ ] `GlobalUsings.cs` in Core root
 - [ ] Projects added to `MemeApp.slnx` + knowledge folder entry
 - [ ] `project/README.md` updated with domain spec link
-- [ ] All files in Contracts: `namespace MemeApp.<Name>.Contracts;`
-- [ ] All files in Core: `namespace MemeApp.<Name>.Core;`
-- [ ] Aggregate subfolders are plural (`Memes/`, `Tags/`, not `Meme/`, `Tag/`)
-- [ ] Aggregate models: plain records, no Dto suffix
-- [ ] Each interface: `IComputeService` + `IBackendService`, suffix `BackendService`
+
+**Namespaces & visibility:**
+- [ ] All Contracts files: `namespace MemeApp.<Name>.Contracts;`
+- [ ] All Core files: `namespace MemeApp.<Name>.Core;`
+- [ ] Aggregate subfolders plural (`Memes/`, not `Meme/`)
+- [ ] Service implementations: `internal class`
+- [ ] DB projections and DbContext: `internal class`
+- [ ] DI modules: `public class`
+
+**Contracts:**
+- [ ] Aggregate IDs: `[StronglyTypedId(Template.<X>)] readonly partial struct`, template matches spec (Guid/Long/Int/String), with `IsNone`
+- [ ] Each interface: `: IComputeService, IBackendService`
 - [ ] `[CommandHandler]` on interface methods (not implementation)
-- [ ] All methods `virtual` in implementation
-- [ ] Services inherit `DbServiceBase<<Name>DbContext>(dbFactory)`
-- [ ] Context created via `DbHub.CreateDbContext(cancellationToken).ConfigureAwait(false)`
-- [ ] `await using var __ = dbContext.ConfigureAwait(false);` after every context creation
 - [ ] Commands: typed records implementing `ICommand<T>` or `ICommand`
 - [ ] Events: `EventCommand, INotifyCommand` — only if spec lists them
-- [ ] `Invalidation.Begin()` in every mutation
-- [ ] `context.FusionBuilder.AddService<>()` — not `ctx.Services.AddFusion()`
-- [ ] DI module parameter named `context`, not `ctx`
-- [ ] DI modules: `DatabaseModule`, `<Aggregate>Module`, `<Name>Module`
+
+**Core:**
+- [ ] Services inherit `DbServiceBase<<Name>DbContext>(_dbFactory)`
+- [ ] All methods `virtual`
+- [ ] Context: two-line pattern (`var dbContext = await ... .ConfigureAwait(false); await using var __ = dbContext.ConfigureAwait(false);`)
+- [ ] `ConfigureAwait(false)` on every other `await` in service methods
+- [ ] `Invalidation.Begin()` with braces in every mutation
+- [ ] `context.FusionBuilder.AddServer<>()` in aggregate modules (backend services)
 - [ ] `<Aggregate>Module`: `[DependsOn<DatabaseModule>]`
 - [ ] `<Name>Module`: depends on all aggregate modules
-- [ ] `CancellationToken` last, no `= default`
