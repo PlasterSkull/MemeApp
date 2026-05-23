@@ -11,48 +11,23 @@ Given an approved spec delta, apply changes to existing `src/dotnet/Domains/<Nam
 
 **Prerequisite:** approved spec delta from `memeapp-domain-spec-update`. Do NOT start without one.
 
-No new .csproj, no new slnx project entries, no GlobalUsings.cs — project scaffolding already exists.
+No new .csproj, no new slnx project entries — project scaffolding already exists.
+
+For any style questions see `.claude/knowledge/code-style/README.md`.
 
 ## Change Types
 
 ### New Aggregate
 
-Create in both Contracts and Core (same conventions as `memeapp-domain-impl`):
+Follow all conventions from `memeapp-domain-impl` for files/namespaces/visibility. Steps specific to adding into an existing domain:
 
-**Contracts — new folder `<NewAggregates>/`:**
-```
-<NewAggregates>/
-  Models/
-    <NewAggregate>.cs
-    <NewAggregate>Id.cs
-  Services/
-    I<NewAggregate>BackendService.cs
-    Commands/
-      Add<NewAggregate>Command.cs
-      ...
-    Events/        (optional)
-```
+1. Create `<NewAggregates>/` folder in Contracts and Core (plural name)
+2. Add `Database/Projections/Db<NewAggregate>.cs` (internal)
+3. Register `DbSet<<NewAggregate>>` in `<Name>DbContext.cs`
+4. Create `<NewAggregate>Module` with `[DependsOn<DatabaseModule>]` (public)
+5. Add `[DependsOn<<NewAggregate>Module>]` to root `<Name>Module`
 
-**Core — new folder `<NewAggregates>/`:**
-```
-<NewAggregates>/
-  <NewAggregate>BackendService.cs
-  <NewAggregate>Module.cs        ← [DependsOn<DatabaseModule>]
-```
-
-**Core — also add to DB layer:**
-- `Database/Projections/Db<NewAggregate>.cs`
-- Register DbSet in `<Name>DbContext.cs`
-
-**Core — update root module:**
-```csharp
-// <Name>Module.cs — add DependsOn
-[DependsOn<<ExistingAggregate>Module>]
-[DependsOn<<NewAggregate>Module>]      // ← add this
-public class <Name>Module : AppModule { }
-```
-
-All new files follow existing namespace (`MemeApp.<Name>.Contracts` / `MemeApp.<Name>.Core`), no `namespace` changes in existing files.
+No changes to existing files' namespaces or GlobalUsings.cs.
 
 ---
 
@@ -71,6 +46,7 @@ Task<<Aggregate>> <Verb>Async(<Verb><Aggregate>Command command, CancellationToke
 ```
 
 **2. Add command record** if new command (`Contracts/<Aggregates>/Services/Commands/`):
+
 ```csharp
 public record <Verb><Aggregate>Command(...) : ICommand<<Aggregate>>;
 ```
@@ -81,7 +57,9 @@ For queries:
 ```csharp
 public virtual async Task<ImmutableList<<Aggregate>>> ListBy<Filter>Async(<FilterType> filter, CancellationToken cancellationToken)
 {
-    await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+    var dbContext = await DbHub.CreateDbContext(cancellationToken).ConfigureAwait(false);
+    await using var __ = dbContext.ConfigureAwait(false);
+
     // TODO: implement
     throw new NotImplementedException();
 }
@@ -91,11 +69,15 @@ For commands — include `Invalidation.Begin()`:
 ```csharp
 public virtual async Task<<Aggregate>> <Verb>Async(<Verb><Aggregate>Command command, CancellationToken cancellationToken)
 {
-    await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+    var dbContext = await DbHub.CreateDbContext(cancellationToken).ConfigureAwait(false);
+    await using var __ = dbContext.ConfigureAwait(false);
+
     // TODO: implement
 
     using (Invalidation.Begin())
+    {
         _ = ListAsync(default);
+    }
 
     throw new NotImplementedException();
 }
@@ -105,20 +87,14 @@ public virtual async Task<<Aggregate>> <Verb>Async(<Verb><Aggregate>Command comm
 
 ### New or Modified Field on Existing Aggregate
 
-**1. Update aggregate model** (`Contracts/<Aggregates>/Models/<Aggregate>.cs`):
-- Add/remove/rename constructor parameter in the record
-- Update related command records if the field is set via command
+1. Update aggregate model (`Contracts/<Aggregates>/Models/<Aggregate>.cs`) — add/remove/rename record parameter
+2. Update related command records if field is set via command
+3. Update DB projection (`Core/Database/Projections/Db<Aggregate>.cs`) — matching CLR property
+4. Update DbContext configuration if field affects column mapping, constraints, or indexes
+5. Update `ToModel()` mapping to reflect the new field
+6. Check invalidation — if filter-relevant, existing `[ComputeMethod]` queries may need broader invalidation
 
-**2. Update DB projection** (`Core/Database/Projections/Db<Aggregate>.cs`):
-- Add/remove/rename the corresponding CLR property
-
-**3. Update DbContext configuration** if the field affects column mapping, constraints, or indexes.
-
-**4. Update mapping** (`ToModel()` extension or inline projection) to reflect the new field.
-
-**5. Check invalidation** — if the new field is filter-relevant, existing `[ComputeMethod]` queries may need broader invalidation.
-
-> After field changes, an EF migration will be needed. Remind the user if schema-affecting fields were modified.
+> After schema-affecting field changes, an EF migration will be needed. Remind the user.
 
 ---
 
@@ -145,14 +121,25 @@ public virtual async Task<<Aggregate>> <Verb>Async(<Verb><Aggregate>Command comm
 
 ## Checklist
 
-- [ ] New aggregate: plural folder name (`<NewAggregates>/`) in both Contracts and Core
-- [ ] New aggregate: namespace `MemeApp.<Name>.Contracts` / `.Core` — no changes to existing files' namespaces
-- [ ] New aggregate: `Db<NewAggregate>.cs` in Projections + DbSet registered in DbContext
-- [ ] New aggregate: `<NewAggregate>Module` with `[DependsOn<DatabaseModule>]`
-- [ ] New aggregate: root `<Name>Module` updated with new `[DependsOn]`
-- [ ] New operation: `[ComputeMethod]` or `[CommandHandler]` on interface method
-- [ ] New command operation: implementation method is `virtual` + `Invalidation.Begin()`
-- [ ] New query operation: implementation method is `virtual`
-- [ ] New event: `EventCommand, INotifyCommand` + `EnqueueAfterCompletion()` in handler
-- [ ] No new .csproj, no new slnx project entries
+**New aggregate:**
+- [ ] Plural folder name in both Contracts and Core
+- [ ] `internal` on implementation and DB projection; `public` on DI module
+- [ ] `Db<NewAggregate>.cs` in Projections + DbSet in DbContext
+- [ ] `<NewAggregate>Module` with `[DependsOn<DatabaseModule>]`
+- [ ] Root `<Name>Module` updated with new `[DependsOn]`
 - [ ] No changes to existing namespaces or GlobalUsings.cs
+
+**New operation:**
+- [ ] `[ComputeMethod]` or `[CommandHandler]` on interface method
+- [ ] Stub implementation is `virtual` + correct context pattern
+- [ ] Command operation stub includes `Invalidation.Begin()` with braces
+- [ ] New command record in Commands/ if needed
+
+**Field change:**
+- [ ] Model + command records updated
+- [ ] DB projection updated
+- [ ] `ToModel()` mapping updated
+- [ ] EF migration reminder if schema changed
+
+**General:**
+- [ ] No new .csproj, no new slnx project entries

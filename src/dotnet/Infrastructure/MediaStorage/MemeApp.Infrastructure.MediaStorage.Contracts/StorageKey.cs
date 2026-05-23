@@ -1,3 +1,5 @@
+using StronglyTypedIds;
+
 namespace MemeApp.Infrastructure.MediaStorage.Contracts;
 
 [StronglyTypedId(Template.String)]
