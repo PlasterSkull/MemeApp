@@ -29,6 +29,32 @@ var slugs = tags
     .ToList();
 ```
 
+## LINQ Chain Formatting
+
+When a chain has more than one call, each call goes on its own line, indented one level:
+
+```csharp
+// Correct — each call on new line
+var entities = await dbContext.Memes
+    .Include(meme => meme.Tags)
+    .Where(meme => meme.OwnerId == ownerId.Value && meme.IsDraft)
+    .ToListAsync(cancellationToken)
+    .ConfigureAwait(false);
+
+return entities
+    .Select(entity => entity.ToModel())
+    .ToImmutableList();
+
+// Wrong — multiple calls on one line
+var entities = await dbContext.Memes.Include(meme => meme.Tags).Where(meme => meme.IsDraft).ToListAsync(cancellationToken).ConfigureAwait(false);
+```
+
+Single-call chains stay on one line:
+
+```csharp
+var count = memes.Count(meme => meme.IsDraft);
+```
+
 ## Primary Constructors
 
 Prefer primary constructors when the constructor has no logic — only field assignment:
