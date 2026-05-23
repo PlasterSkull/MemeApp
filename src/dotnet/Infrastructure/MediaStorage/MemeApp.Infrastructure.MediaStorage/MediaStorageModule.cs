@@ -9,15 +9,14 @@ public sealed class MediaStorageModule : AppModule
             .Get<MinioSettings>()!;
 
         context.Services.AddSingleton(settings);
-        context.Services.AddSingleton<IAmazonS3>(
-            new AmazonS3Client(
-                settings.AccessKey,
-                settings.SecretKey,
-                new AmazonS3Config
-                {
-                    ServiceURL = settings.Endpoint,
-                    ForcePathStyle = true,
-                }));
+        context.Services.AddSingleton<IAmazonS3>(_ => new AmazonS3Client(
+            settings.AccessKey,
+            settings.SecretKey,
+            new AmazonS3Config
+            {
+                ServiceURL = settings.Endpoint,
+                ForcePathStyle = true,
+            }));
         context.Services.AddSingleton<IMediaStorage, MinioMediaStorage>();
     }
 }
