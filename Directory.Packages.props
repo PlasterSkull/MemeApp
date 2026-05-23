@@ -41,6 +41,7 @@
     <PackageVersion Include="PlasterSkull.Framework.Blazor.ServerSide" Version="$(PlasterSkullVersion)" />
   </ItemGroup>
   <ItemGroup Label="Nupkg Versions">
+    <PackageVersion Include="AWSSDK.S3" Version="[3.7.0,4.0.0)" />
     <PackageVersion Include="FluentValidation" Version="12.1.1" />
     <PackageVersion Include="StronglyTypedId" Version="1.0.0-beta08" />
     <!-- Blazor -->
