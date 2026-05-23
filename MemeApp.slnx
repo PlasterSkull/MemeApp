@@ -63,11 +63,10 @@
     <Project Path="src/dotnet/Domains/Users/MemeApp.Users.Contracts/MemeApp.Users.Contracts.csproj" Id="64a0ee9d-b63f-4186-b4aa-852e085aa376" />
     <Project Path="src/dotnet/Domains/Users/MemeApp.Users.Core/MemeApp.Users.Core.csproj" Id="26f44e60-9927-4cc4-8c0c-240978293f9e" />
   </Folder>
-  <Folder Name="/src/dotnet/Infrastructure/">
-    <Folder Name="/src/dotnet/Infrastructure/MediaStorage/">
-      <Project Path="src/dotnet/Infrastructure/MediaStorage/MemeApp.Infrastructure.MediaStorage.Contracts/MemeApp.Infrastructure.MediaStorage.Contracts.csproj" />
-      <Project Path="src/dotnet/Infrastructure/MediaStorage/MemeApp.Infrastructure.MediaStorage/MemeApp.Infrastructure.MediaStorage.csproj" />
-    </Folder>
+  <Folder Name="/src/dotnet/Infrastructure/" />
+  <Folder Name="/src/dotnet/Infrastructure/MediaStorage/">
+    <Project Path="src/dotnet/Infrastructure/MediaStorage/MemeApp.Infrastructure.MediaStorage.Contracts/MemeApp.Infrastructure.MediaStorage.Contracts.csproj" />
+    <Project Path="src/dotnet/Infrastructure/MediaStorage/MemeApp.Infrastructure.MediaStorage/MemeApp.Infrastructure.MediaStorage.csproj" />
   </Folder>
   <Folder Name="/src/dotnet/Shared/">
     <Project Path="D:/Repositories/MemeApp/src/dotnet/Shared/MemeApp.Common/MemeApp.Common.csproj" />
