@@ -6,7 +6,8 @@ public sealed class MediaStorageModule : AppModule
     {
         var settings = context.Configuration
             .GetRequiredSection("MediaStorage")
-            .Get<MinioSettings>()!;
+            .Get<MinioSettings>()
+            ?? throw new InvalidOperationException("MediaStorage configuration section is missing or empty.");
 
         context.Services.AddSingleton(settings);
         context.Services.AddSingleton<IAmazonS3>(_ => new AmazonS3Client(

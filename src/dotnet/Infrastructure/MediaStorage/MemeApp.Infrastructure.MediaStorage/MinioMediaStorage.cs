@@ -1,6 +1,6 @@
 namespace MemeApp.Infrastructure.MediaStorage;
 
-public sealed class MinioMediaStorage(IAmazonS3 _s3, MinioSettings _settings) : IMediaStorage
+internal sealed class MinioMediaStorage(IAmazonS3 _s3, MinioSettings _settings) : IMediaStorage
 {
     private const int UploadUrlExpiryMinutes = 15;
 

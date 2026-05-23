@@ -65,8 +65,8 @@
   </Folder>
   <Folder Name="/src/dotnet/Infrastructure/" />
   <Folder Name="/src/dotnet/Infrastructure/MediaStorage/">
-    <Project Path="src/dotnet/Infrastructure/MediaStorage/MemeApp.Infrastructure.MediaStorage.Contracts/MemeApp.Infrastructure.MediaStorage.Contracts.csproj" />
-    <Project Path="src/dotnet/Infrastructure/MediaStorage/MemeApp.Infrastructure.MediaStorage/MemeApp.Infrastructure.MediaStorage.csproj" />
+    <Project Path="src/dotnet/Infrastructure/MediaStorage/MemeApp.Infrastructure.MediaStorage.Contracts/MemeApp.Infrastructure.MediaStorage.Contracts.csproj" Id="443be76d-1e52-41a9-a288-f7d270c9ce1d" />
+    <Project Path="src/dotnet/Infrastructure/MediaStorage/MemeApp.Infrastructure.MediaStorage/MemeApp.Infrastructure.MediaStorage.csproj" Id="3dd447a2-e11a-4532-89fa-478b2e1eda97" />
   </Folder>
   <Folder Name="/src/dotnet/Shared/">
     <Project Path="D:/Repositories/MemeApp/src/dotnet/Shared/MemeApp.Common/MemeApp.Common.csproj" />

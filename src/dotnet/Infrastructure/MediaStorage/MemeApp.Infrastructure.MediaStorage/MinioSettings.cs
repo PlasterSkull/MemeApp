@@ -1,6 +1,6 @@
 namespace MemeApp.Infrastructure.MediaStorage;
 
-public sealed class MinioSettings
+internal sealed class MinioSettings
 {
     public required string Endpoint { get; init; }
     public required string AccessKey { get; init; }
