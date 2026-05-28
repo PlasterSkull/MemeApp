@@ -5,7 +5,13 @@ namespace MemeApp.Users.Core;
 internal class UsersDbContext(DbContextOptions<UsersDbContext> _options)
     : DbContextBase(_options)
 {
-    #region Domain
+    #region Fields
+
+    private const string _defaultSchema = "users_schema";
+
+    #endregion
+
+    #region Entities
 
     public DbSet<DbMemeUser> Users { get; protected set; } = null!;
     public DbSet<DbMemeUserSettings> UserSettings { get; protected set; } = null!;
@@ -17,7 +23,7 @@ internal class UsersDbContext(DbContextOptions<UsersDbContext> _options)
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
-
+        modelBuilder.HasDefaultSchema(_defaultSchema);
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(DatabaseModule).Assembly);
     }
 }

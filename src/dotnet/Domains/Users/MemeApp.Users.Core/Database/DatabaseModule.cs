@@ -4,7 +4,7 @@ using Microsoft.Extensions.Options;
 
 namespace MemeApp.Users.Core;
 
-public sealed class DatabaseModule : AppModule
+public sealed class DatabaseModule : ConfigurationModule
 {
     public override void ConfigureServices(ModuleContext context)
     {
@@ -21,7 +21,7 @@ public sealed class DatabaseModule : AppModule
                     options.EnableSensitiveDataLogging();
                 }
             })
-            .AddDbContextServices<UsersDbContext>(contextBuidler => { /* TODO */ })
+            .AddDbContextServices<UsersDbContext>(contextBuidler => { })
             .AddSingleton<DbUserRepo<UsersDbContext, DbMemeUser, long>>()
             .AddAlias<IDbUserRepo<UsersDbContext, DbMemeUser, long>, DbUserRepo>()
             .AddSingleton<DbSessionInfoRepo<UsersDbContext, DbSessionInfo<long>, long>>()

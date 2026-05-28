@@ -5,19 +5,20 @@
 ```
 src/dotnet/
   Apps/
-    MemeApp.Apps.UI.Core/       ← Blazor/MAUI shared UI host
-  Core/
-    MemeApp.Core/               ← Cross-cutting: DI module system, shared config
+    MemeApp.Apps.UI.Core/          ← Blazor/MAUI shared UI host
+    MemeApp.Apps.ServerHost/       ← ASP.NET Core server (Aspire)
+    MemeApp.Apps.SystemHost/       ← Aspire AppHost
+    MemeApp.Apps.ServiceDefaults/  ← Shared Aspire service defaults
+  Domains/
     Users/
-      Contracts/                ← IUserService, UserDto — no impl deps
-      Services/                 ← UserService implementations
-    MemeData/
-      Contracts/                ← IMemeService, MemeDto, ITagService, etc.
-      Services/                 ← Implementations
+      MemeApp.Users.Contracts/     ← IUserService, DTOs — no impl deps
+      MemeApp.Users.Core/          ← UserService implementations
   Infrastructure/
-    MemeApp.Infrastructure.Data/ ← EF Core, migrations, DB context
+    MediaStorage/
+      MemeApp.Infrastructure.MediaStorage.Contracts/ ← IMediaStorage, StorageKey
+      MemeApp.Infrastructure.MediaStorage/           ← MinIO implementation
   Shared/
-    MemeApp.Common/             ← Utilities: LinqExt, host module system
+    MemeApp.Common/                ← AppModule system, utilities
 ```
 
 ## Layer Rules
@@ -37,8 +38,19 @@ Consumer projects reference only `Contracts`. This keeps build graphs clean.
 
 ## DI Registration
 
-Each project exposes a static `Configure` class with registration methods.
-`AddModules(...)` in `MemeApp.Common` wires them up with topological sort + cycle detection.
+Each project exposes an `AppModule` subclass. `ModulesKeeper` in `MemeApp.Common` wires them up via topological sort + cycle detection. Modules declare dependencies with `[DependsOn<TOtherModule>]`.
+
+```csharp
+public sealed class MyModule : AppModule
+{
+    public override void ConfigureServices(ModuleContext context)
+    {
+        context.Services.AddSingleton<IFoo, Foo>();
+    }
+}
+```
+
+See `code-style/di-modules.md` for full lifecycle details.
 
 ## Package Management
 
@@ -58,3 +70,4 @@ the `.Maui` project name suffix triggers the conditional exclusion already in pl
 | **FluentValidation** | Input validation |
 | **StronglyTypedId** | Compile-time safe entity IDs for domain models |
 | **EF Core** | Data access (Infrastructure layer) |
+| **AWSSDK.S3** | S3-compatible object storage — used with self-hosted MinIO |

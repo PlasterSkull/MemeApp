@@ -8,10 +8,10 @@ namespace MemeApp.Common.HostModule;
 
 public sealed class ModulesKeeper
 {
-    private readonly ImmutableList<AppModule> _modules;
+    private readonly ImmutableList<ConfigurationModule> _modules;
     private readonly ModuleContext _context;
 
-    private ModulesKeeper(ImmutableList<AppModule> modules, ModuleContext context)
+    private ModulesKeeper(ImmutableList<ConfigurationModule> modules, ModuleContext context)
     {
         _modules = modules;
         _context = context;
@@ -22,7 +22,7 @@ public sealed class ModulesKeeper
         IConfiguration configuration,
         IHostEnvironment hostEnvironment,
         FusionBuilder fusionBuilder)
-        where TRootModule : AppModule
+        where TRootModule : ConfigurationModule
     {
         var ordered = TopologicalSort(typeof(TRootModule));
         var context = new ModuleContext
@@ -37,7 +37,7 @@ public sealed class ModulesKeeper
             FusionBuilder = fusionBuilder,
         };
         var modules = ordered
-            .Select(moduleType => (AppModule)Activator.CreateInstance(moduleType)!)
+            .Select(moduleType => (ConfigurationModule)Activator.CreateInstance(moduleType)!)
             .ToImmutableList();
 
         return new ModulesKeeper(modules, context);

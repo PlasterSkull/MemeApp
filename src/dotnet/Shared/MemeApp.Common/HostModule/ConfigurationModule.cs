@@ -1,6 +1,6 @@
 namespace MemeApp.Common.HostModule;
 
-public abstract class AppModule
+public abstract class ConfigurationModule
 {
     public virtual void ConfigureServices(ModuleContext context)
     {

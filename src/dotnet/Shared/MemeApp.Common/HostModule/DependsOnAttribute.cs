@@ -7,7 +7,7 @@ internal interface IDependsOnModule
 
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = true, Inherited = true)]
 public sealed class DependsOnAttribute<TModule> : Attribute, IDependsOnModule
-    where TModule : AppModule
+    where TModule : ConfigurationModule
 {
     public Type ModuleType => typeof(TModule);
 }

@@ -9,6 +9,9 @@
   <Folder Name="/.claude/knowledge/project/domains/Users/">
     <File Path=".claude/knowledge/project/domains/Users/README.md" />
   </Folder>
+  <Folder Name="/.claude/knowledge/project/domains/Memes/">
+    <File Path=".claude/knowledge/project/domains/Memes/README.md" />
+  </Folder>
   <Folder Name="/.claude/skills/" />
   <Folder Name="/.claude/skills/memeapp-domain-spec/">
     <File Path=".claude/skills/memeapp-domain-spec/SKILL.md" />
@@ -58,7 +61,10 @@
     <Project Path="src/dotnet/Apps/MemeApp.Apps.SystemHost/MemeApp.Apps.SystemHost.csproj" Id="11dd05dd-cdb7-4a47-97d5-48f7b1bdb9c5" />
   </Folder>
   <Folder Name="/src/dotnet/Domains/" />
-  <Folder Name="/src/dotnet/Domains/Memes/" />
+  <Folder Name="/src/dotnet/Domains/Memes/">
+    <Project Path="src/dotnet/Domains/Memes/MemeApp.Memes.Contracts/MemeApp.Memes.Contracts.csproj" />
+    <Project Path="src/dotnet/Domains/Memes/MemeApp.Memes.Core/MemeApp.Memes.Core.csproj" />
+  </Folder>
   <Folder Name="/src/dotnet/Domains/Users/">
     <Project Path="src/dotnet/Domains/Users/MemeApp.Users.Contracts/MemeApp.Users.Contracts.csproj" Id="64a0ee9d-b63f-4186-b4aa-852e085aa376" />
     <Project Path="src/dotnet/Domains/Users/MemeApp.Users.Core/MemeApp.Users.Core.csproj" Id="26f44e60-9927-4cc4-8c0c-240978293f9e" />

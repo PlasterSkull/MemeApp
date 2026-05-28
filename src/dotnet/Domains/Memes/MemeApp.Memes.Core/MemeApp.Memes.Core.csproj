@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="ActualLab.Generators" PrivateAssets="all" />
+    <PackageReference Include="MemoryPack.Generator" PrivateAssets="all" />
+    <PackageReference Include="ActualLab.Fusion.EntityFramework" />
+    <PackageReference Include="ActualLab.Fusion.EntityFramework.Npgsql" />
+    <PackageReference Include="ActualLab.Fusion.Ext.Services" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MemeApp.Memes.Contracts\MemeApp.Memes.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>

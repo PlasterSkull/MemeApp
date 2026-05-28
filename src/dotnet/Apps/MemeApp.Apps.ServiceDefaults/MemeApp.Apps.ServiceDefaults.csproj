@@ -16,4 +16,8 @@
     <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\..\Shared\MemeApp.Common\MemeApp.Common.csproj" />
+  </ItemGroup>
+
 </Project>

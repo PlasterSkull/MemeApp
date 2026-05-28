@@ -1,8 +1,5 @@
-using MemeApp.Apps.ServerHost.Components;
-
 var builder = WebApplication.CreateBuilder(args);
 
-builder.AddServiceDefaults();
 
 // Add services to the container.
 builder.Services.AddRazorComponents()
@@ -25,7 +22,7 @@ app.UseHttpsRedirection();
 app.UseAntiforgery();
 
 app.MapStaticAssets();
-app.MapRazorComponents<App>()
+app.MapRazorComponents<Server>()
     .AddInteractiveServerRenderMode();
 
 app.Run();

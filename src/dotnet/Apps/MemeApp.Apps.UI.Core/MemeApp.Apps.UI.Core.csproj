@@ -9,8 +9,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Folder Include="NewFolder\" />
     <Folder Include="wwwroot\" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Domains\Memes\MemeApp.Memes.Contracts\MemeApp.Memes.Contracts.csproj" />
+    <ProjectReference Include="..\..\Domains\Users\MemeApp.Users.Contracts\MemeApp.Users.Contracts.csproj" />
   </ItemGroup>
 
 </Project>

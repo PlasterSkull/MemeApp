@@ -1,6 +1,6 @@
 namespace MemeApp.Infrastructure.MediaStorage;
 
-public sealed class MediaStorageModule : AppModule
+public sealed class MediaStorageModule : ConfigurationModule
 {
     public override void ConfigureServices(ModuleContext context)
     {

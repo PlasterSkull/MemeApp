@@ -5,7 +5,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\Domains\Memes\MemeApp.Memes.Core\MemeApp.Memes.Core.csproj" />
+    <ProjectReference Include="..\..\Domains\Users\MemeApp.Users.Core\MemeApp.Users.Core.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\MediaStorage\MemeApp.Infrastructure.MediaStorage\MemeApp.Infrastructure.MediaStorage.csproj" />
     <ProjectReference Include="..\MemeApp.Apps.ServiceDefaults\MemeApp.Apps.ServiceDefaults.csproj" />
+    <ProjectReference Include="..\MemeApp.Apps.UI.Core\MemeApp.Apps.UI.Core.csproj" />
   </ItemGroup>
 
 </Project>

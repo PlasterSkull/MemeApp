@@ -1,0 +1,9 @@
+global using System.Collections.Immutable;
+global using ActualLab.CommandR;
+global using ActualLab.CommandR.Configuration;
+global using ActualLab.Fusion;
+global using ActualLab.Rpc;
+global using MemeApp.Common;
+global using MemeApp.Infrastructure.MediaStorage.Contracts;
+global using MemeApp.Users.Contracts;
+global using PlasterSkull.Framework.Core;

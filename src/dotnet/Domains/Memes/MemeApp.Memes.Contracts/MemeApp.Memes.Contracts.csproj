@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="ActualLab.Generators" PrivateAssets="all" />
+    <PackageReference Include="MemoryPack.Generator" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\Shared\MemeApp.Common\MemeApp.Common.csproj" />
+    <ProjectReference Include="..\..\..\Infrastructure\MediaStorage\MemeApp.Infrastructure.MediaStorage.Contracts\MemeApp.Infrastructure.MediaStorage.Contracts.csproj" />
+    <ProjectReference Include="..\..\Users\MemeApp.Users.Contracts\MemeApp.Users.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>
