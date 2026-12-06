@@ -15,6 +15,9 @@ static bool Decode(out PrivateMetadataRequest? request, params KeyValuePair<stri
 Check(Decode(out var empty) && empty!.Continuation is null, "empty request");
 Check(Decode(out var withToken, new KeyValuePair<string, object?>("continuation", "synthetic-cursor"))
     && withToken!.Continuation == "synthetic-cursor", "continuation request");
+Check(!withToken!.ToString().Contains("synthetic-cursor", StringComparison.Ordinal),
+    "request ToString excludes continuation");
+Check(new PrivateMetadataRequest(null).ToString() == withToken.ToString(), "request ToString is independent of continuation");
 Check(Decode(out var withNull, new KeyValuePair<string, object?>("continuation", null)) && withNull!.Continuation is null, "null continuation");
 Check(!Decode(out var owner, new KeyValuePair<string, object?>("owner", "synthetic-owner")) && owner is null, "owner rejected");
 Check(!Decode(out var unknown, new KeyValuePair<string, object?>("other", "synthetic-secret")) && unknown is null, "unknown rejected");
