@@ -1,10 +1,11 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Logging;
 
 namespace MemeApp.Accounts;
 
 // Server-side identity operations. This is not a session or authorization implementation.
-public sealed class AccountService(UserManager<IdentityUser> users, IAccountMailSender mail)
+public sealed class AccountService(UserManager<IdentityUser> users, IAccountMailSender mail, ILogger<AccountService>? logger = null)
 {
     public async Task<IdentityResult> Register(string username, string email, string password, CancellationToken cancellationToken = default)
     {
@@ -16,7 +17,20 @@ public sealed class AccountService(UserManager<IdentityUser> users, IAccountMail
         if (!result.Succeeded)
             return result;
         var token = await users.GenerateEmailConfirmationTokenAsync(user);
-        await mail.SendConfirmation(email, user.Id, token, cancellationToken);
+        try
+        {
+            await mail.SendConfirmation(email, user.Id, token, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            logger?.LogWarning("Registration confirmation mail failed.");
+            // The account may already exist; do not expose provider details or imply rollback.
+            throw new InvalidOperationException("Registration confirmation mail could not be sent.");
+        }
         return IdentityResult.Success;
     }
 
@@ -34,7 +48,19 @@ public sealed class AccountService(UserManager<IdentityUser> users, IAccountMail
         if (user is null || await users.IsEmailConfirmedAsync(user))
             return;
         var token = await users.GenerateEmailConfirmationTokenAsync(user);
-        await mail.SendConfirmation(email, user.Id, token, cancellationToken);
+        try
+        {
+            await mail.SendConfirmation(email, user.Id, token, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            // Do not log the exception, address or token: providers can include them in errors.
+            logger?.LogWarning("Account confirmation mail attempt failed.");
+        }
     }
 
     // Login failures intentionally expose no account, confirmation or password information.
@@ -63,7 +89,18 @@ public sealed class AccountService(UserManager<IdentityUser> users, IAccountMail
         if (user is null || !await users.IsEmailConfirmedAsync(user))
             return;
         var token = await users.GeneratePasswordResetTokenAsync(user);
-        await mail.SendPasswordReset(email, user.Id, token, cancellationToken);
+        try
+        {
+            await mail.SendPasswordReset(email, user.Id, token, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            logger?.LogWarning("Account password reset mail attempt failed.");
+        }
     }
 
     public async Task<bool> ResetPassword(string userId, string token, string password)
