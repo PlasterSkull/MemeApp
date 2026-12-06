@@ -11,7 +11,7 @@ if (args.Contains("--storage"))
     {
         using (var store = new DemoFileStore(directory))
         {
-            var localLibrary = new DemoLibrary(store);
+            var localLibrary = new DemoLibrary(new ServiceCollection().AddSingleton(store).BuildServiceProvider());
             await localLibrary.Add("test.png", "image/png", "eA==", "one,two");
             try
             {
@@ -25,10 +25,22 @@ if (args.Contains("--storage"))
         }
         using (var store = new DemoFileStore(directory))
         {
-            var localLibrary = new DemoLibrary(store);
+            var localLibrary = new DemoLibrary(new ServiceCollection().AddSingleton(store).BuildServiceProvider());
             var entries = await localLibrary.List();
             if (entries.Length != 1 || !entries[0].Contains("test.png") || !entries[0].Contains("one,two"))
                 throw new Exception("Persistent round trip failed");
+            var hash = EntryHash.Compute(entries[0]);
+            if (!await localLibrary.UpdateTags(0, hash, "three,four"))
+                throw new Exception("Tag update failed");
+            if (await localLibrary.UpdateTags(0, hash, "stale")
+                || await localLibrary.UpdateTags(-1, hash, "invalid"))
+                throw new Exception("Stale or invalid update accepted");
+            try
+            {
+                await localLibrary.UpdateTags(0, EntryHash.Compute((await localLibrary.List())[0]), new string('x', 501));
+                throw new Exception("Oversized tags accepted");
+            }
+            catch (ArgumentException) { }
             try
             {
                 await localLibrary.Add("invalid.svg", "image/svg+xml", "eA==", "");
@@ -38,11 +50,17 @@ if (args.Contains("--storage"))
             if ((await localLibrary.List()).Length != 1)
                 throw new Exception("Invalid media changed stored data");
         }
+        using (var store = new DemoFileStore(directory))
+        {
+            var entry = (await new DemoLibrary(new ServiceCollection().AddSingleton(store).BuildServiceProvider()).List()).Single();
+            if (!entry.Contains("three,four") || entry.Contains("stale"))
+                throw new Exception("Updated tags not persisted");
+        }
         File.WriteAllText(Path.Combine(directory, "demo-library.json"), "{bad json");
         try
         {
             using var store = new DemoFileStore(directory);
-            _ = new DemoLibrary(store);
+            _ = new DemoLibrary(new ServiceCollection().AddSingleton(store).BuildServiceProvider());
             throw new Exception("Corrupt data unexpectedly accepted");
         }
         catch (System.Text.Json.JsonException) { }
@@ -84,6 +102,22 @@ while (DateTime.UtcNow < deadline)
     if (after.Length == before.Length + 1 && after.Any(x => x.Contains("smoke.png")))
     {
         Console.WriteLine("PASS: Fusion RPC add/list and invalidation");
+        var index = Array.FindIndex(after, x => x.Contains("smoke.png"));
+        var originalHash = EntryHash.Compute(after[index]);
+        if (!await library.UpdateTags(index, originalHash, "edited,tag", timeout.Token))
+            throw new Exception("RPC update failed");
+        if (await library.UpdateTags(index, originalHash, "stale", timeout.Token))
+            throw new Exception("RPC stale update accepted");
+        var editDeadline = DateTime.UtcNow.AddSeconds(5);
+        while (DateTime.UtcNow < editDeadline)
+        {
+            await Task.Delay(100, timeout.Token);
+            if ((await library.List(timeout.Token))[index].Contains("edited,tag"))
+                break;
+        }
+        if (!(await library.List(timeout.Token))[index].Contains("edited,tag"))
+            throw new Exception("Tag update invalidation failed");
+        Console.WriteLine("PASS: RPC tag edit, conflict and invalidation");
         try
         {
             await library.Add("bad.svg", "image/svg+xml", "eA==", "", timeout.Token);

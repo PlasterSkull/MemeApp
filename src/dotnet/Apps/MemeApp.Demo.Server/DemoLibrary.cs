@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using ActualLab.Fusion;
 using MemeApp.Demo.Contracts;
 
@@ -10,10 +11,10 @@ public class DemoLibrary : IDemoLibrary
     private readonly List<string> _entries;
     private readonly DemoFileStore? _store;
 
-    public DemoLibrary(DemoFileStore? store = null)
+    public DemoLibrary(IServiceProvider services)
     {
-        _store = store;
-        _entries = store?.Load().ToList() ?? [];
+        _store = services.GetService<DemoFileStore>();
+        _entries = _store?.Load().ToList() ?? [];
     }
 
     public virtual Task<string[]> List(CancellationToken cancellationToken = default)
@@ -43,5 +44,25 @@ public class DemoLibrary : IDemoLibrary
         using (Invalidation.Begin())
             _ = List(default);
         return Task.CompletedTask;
+    }
+
+    public Task<bool> UpdateTags(int index, string expectedHash, string tags, CancellationToken cancellationToken = default)
+    {
+        if (tags is null || tags.Length > 500)
+            throw new ArgumentException("Теги не должны превышать 500 символов.");
+        lock (_lock)
+        {
+            if (index < 0 || index >= _entries.Count || EntryHash.Compute(_entries[index]) != expectedHash)
+                return Task.FromResult(false);
+            var entry = JsonNode.Parse(_entries[index])!.AsObject();
+            entry["tags"] = tags;
+            var updated = _entries.ToArray();
+            updated[index] = entry.ToJsonString();
+            _store?.Save(updated);
+            _entries[index] = updated[index];
+        }
+        using (Invalidation.Begin())
+            _ = List(default);
+        return Task.FromResult(true);
     }
 }
