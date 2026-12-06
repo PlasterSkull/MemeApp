@@ -49,6 +49,66 @@ Directory.CreateDirectory(corrupt);
 File.WriteAllText(Path.Combine(corrupt, "intent.json"), "{");
 Assert(journal.Inspect().Count(x => x.Error != null) == 2, "orphan and corrupt intents reported");
 Assert(File.ReadAllText(Path.Combine(orphan, "user-data")) == "keep", "orphan untouched");
+
+var integrationRoot = Path.Combine(root, "integration");
+Directory.CreateDirectory(integrationRoot);
+var replicaPath = Path.Combine(integrationRoot, "replica.sqlite");
+var journalPath = Path.Combine(integrationRoot, "journal");
+var mediaPath = Path.Combine(integrationRoot, "media");
+Guid importId;
+using (var replica = new ReplicaStore(replicaPath, "test-account"))
+{
+    var imports = new JournaledImport(new ImportJournal(journalPath), replica, new MediaStore(mediaPath), 4);
+    importId = await imports.Begin("file", "test.png", "image/png", ["first"]);
+    Assert(new ImportJournal(journalPath).Inspect().Single().Intent?.Metadata.ContainsKey("itemId") == true,
+        "stable item identity exists before opening source");
+    try { await imports.Stage(importId, new FailingStream(), default); throw new Exception("Expected interrupted staging"); }
+    catch (IOException) { }
+    try { await imports.Recover(importId); throw new Exception("Expected incomplete rejection"); }
+    catch (InvalidOperationException) { }
+}
+Guid completeId;
+using (var replica = new ReplicaStore(replicaPath, "test-account"))
+{
+    var imports = new JournaledImport(new ImportJournal(journalPath), replica, new MediaStore(mediaPath), 4);
+    completeId = await imports.Begin("file", "complete.png", "image/png", ["original"]);
+    await imports.Stage(completeId, new MemoryStream([1, 2, 3]), default);
+    // Simulate termination after the media copy, before creating the replica item.
+    await new MediaStore(mediaPath).PutRetainingArtifacts(new MemoryStream([1, 2, 3]), 4);
+}
+Guid itemId;
+using (var replica = new ReplicaStore(replicaPath, "test-account"))
+{
+    var imports = new JournaledImport(new ImportJournal(journalPath), replica, new MediaStore(mediaPath), 4);
+    itemId = await imports.Recover(completeId);
+    replica.Edit(itemId, ["changed"]);
+}
+using (var replica = new ReplicaStore(replicaPath, "test-account"))
+{
+    var journal2 = new ImportJournal(journalPath);
+    var media = new MediaStore(mediaPath);
+    var imports = new JournaledImport(journal2, replica, media, 4);
+    Assert(await imports.Recover(completeId) == itemId, "restart replay preserves item ID");
+    Assert(replica.List().Length == 1 && replica.Read(itemId)!.DesiredTags.SequenceEqual(["changed"]),
+        "duplicate replay leaves user edits intact");
+    var original = replica.ReadMedia(itemId)!;
+    try
+    {
+        await replica.CreateJournalLocal(completeId, "file", itemId, ["different"], original.MediaId, original.ContentType, original.Name, media);
+        throw new Exception("Expected receipt mismatch");
+    }
+    catch (InvalidDataException) { }
+    try
+    {
+        await replica.CreateJournalLocal(completeId, "file", Guid.NewGuid(), ["original"], original.MediaId, original.ContentType, original.Name, media);
+        throw new Exception("Expected import identity mismatch");
+    }
+    catch (InvalidDataException) { }
+    Assert(journal2.Inspect().Count(x => x.IsStaged) == 1 &&
+        journal2.Inspect().Count(x => x.HasContent && !x.IsStaged) == 1, "complete and partial stages retained");
+    Assert(File.ReadAllBytes(Path.Combine(journalPath, completeId.ToString("N"), "content.stage")).SequenceEqual(new byte[] { 1, 2, 3 }),
+        "recovery does not alter staged bytes");
+}
 Console.WriteLine($"Import journal smoke passed; isolated artifacts retained at {root}");
 
 static void Assert(bool condition, string message)

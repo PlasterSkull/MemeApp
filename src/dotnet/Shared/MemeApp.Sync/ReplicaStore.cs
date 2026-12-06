@@ -41,6 +41,10 @@ public sealed class ReplicaStore : IDisposable
                         BaseTags TEXT NOT NULL, SubmittedTags TEXT NOT NULL, LocalTags TEXT NOT NULL, RemoteTags TEXT NOT NULL,
                         Resolved INTEGER NOT NULL DEFAULT 0);
                     CREATE TABLE IF NOT EXISTS ReplicaOperationIds (Id TEXT PRIMARY KEY NOT NULL);
+                    CREATE TABLE IF NOT EXISTS ReplicaImportReceipts (
+                        ItemId TEXT PRIMARY KEY NOT NULL, ImportId TEXT NOT NULL UNIQUE, SourceKind TEXT NOT NULL,
+                        MediaId TEXT NOT NULL, ContentType TEXT NOT NULL,
+                        Name TEXT NOT NULL, InitialTags TEXT NOT NULL);
                     """;
                 schema.ExecuteNonQuery();
             }
@@ -106,17 +110,50 @@ public sealed class ReplicaStore : IDisposable
     }
 
     // Both metadata and retry identifiers are durable before any upload begins.
-    public async Task CreateLocal(Guid itemId, string[] tags, string mediaId, string contentType, string name, MediaStore media, CancellationToken cancellationToken = default)
+    public Task CreateLocal(Guid itemId, string[] tags, string mediaId, string contentType, string name, MediaStore media, CancellationToken cancellationToken = default) =>
+        CreateLocalCore(itemId, tags, mediaId, contentType, name, media, null, null, cancellationToken);
+
+    // The receipt is immutable and survives publication and subsequent tag edits.
+    public Task CreateJournalLocal(Guid importId, string sourceKind, Guid itemId, string[] tags, string mediaId, string contentType, string name, MediaStore media, CancellationToken cancellationToken = default)
+    {
+        if (importId == Guid.Empty)
+            throw new ArgumentException("An import ID is required.", nameof(importId));
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceKind);
+        return CreateLocalCore(itemId, tags, mediaId, contentType, name, media, importId, sourceKind, cancellationToken);
+    }
+
+    private async Task CreateLocalCore(Guid itemId, string[] tags, string mediaId, string contentType, string name, MediaStore media, Guid? importId, string? sourceKind, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(media);
         if (itemId == Guid.Empty || contentType is not ("image/png" or "image/jpeg" or "image/gif" or "video/mp4" or "video/webm")
             || string.IsNullOrWhiteSpace(name) || name.Length > 200)
             throw new ArgumentException("Invalid local item.");
         var json = Encode(tags);
+        var receiptTags = JsonSerializer.Serialize(tags);
         await media.Verify(mediaId, cancellationToken);
         Locked(() =>
         {
             using var tx = _db.BeginTransaction();
+            if (importId is not null)
+            {
+                using var receipt = Command(tx, "SELECT MediaId, ContentType, Name, InitialTags, ImportId, SourceKind, ItemId FROM ReplicaImportReceipts WHERE ItemId = $item OR ImportId = $import",
+                    ("$item", Id(itemId)), ("$import", Id(importId.Value)));
+                using var reader = receipt.ExecuteReader();
+                if (reader.Read())
+                {
+                    if (reader.GetString(0) != mediaId || reader.GetString(1) != contentType ||
+                        reader.GetString(2) != name || reader.GetString(3) != receiptTags ||
+                        reader.GetString(4) != Id(importId.Value) || reader.GetString(5) != sourceKind ||
+                        reader.GetString(6) != Id(itemId) || reader.Read())
+                        throw new InvalidDataException("Import receipt does not match the staged intent.");
+                    reader.Close();
+                    if (Find(tx, itemId) is null || ReadMediaCore(itemId) is not { } existing ||
+                        existing.MediaId != mediaId || existing.ContentType != contentType || existing.Name != name)
+                        throw new InvalidDataException("Imported item no longer matches its receipt.");
+                    tx.Commit();
+                    return;
+                }
+            }
             Execute(tx, "INSERT INTO ReplicaItems (Id, Revision, ServerTags, DesiredTags, Conflict) VALUES ($item, 0, '[]', $tags, 0)",
                 ("$item", Id(itemId)), ("$tags", json));
             Execute(tx, "INSERT INTO ReplicaMedia (ItemId, MediaId, ContentType, Name) VALUES ($item, $media, $type, $name)",
@@ -126,6 +163,10 @@ public sealed class ReplicaStore : IDisposable
                 VALUES ($item, $upload, $create, $attach, $tags)
                 """, ("$item", Id(itemId)), ("$upload", Id(Guid.NewGuid())), ("$create", Id(Guid.NewGuid())),
                 ("$attach", Id(Guid.NewGuid())), ("$tags", json));
+            if (importId is not null)
+                Execute(tx, "INSERT INTO ReplicaImportReceipts (ItemId, ImportId, SourceKind, MediaId, ContentType, Name, InitialTags) VALUES ($item, $import, $source, $media, $type, $name, $tags)",
+                    ("$item", Id(itemId)), ("$import", Id(importId.Value)), ("$source", sourceKind!),
+                    ("$media", mediaId), ("$type", contentType), ("$name", name), ("$tags", receiptTags));
             tx.Commit();
         });
     }

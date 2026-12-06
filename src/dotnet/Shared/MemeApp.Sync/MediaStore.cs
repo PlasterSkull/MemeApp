@@ -15,7 +15,14 @@ public sealed class MediaStore
         Directory.CreateDirectory(directory);
     }
 
-    public async Task<string> Put(Stream source, long maxBytes, CancellationToken cancellationToken = default)
+    public Task<string> Put(Stream source, long maxBytes, CancellationToken cancellationToken = default) =>
+        PutCore(source, maxBytes, false, cancellationToken);
+
+    // Journal recovery never removes a partial or duplicate copy.
+    public Task<string> PutRetainingArtifacts(Stream source, long maxBytes, CancellationToken cancellationToken = default) =>
+        PutCore(source, maxBytes, true, cancellationToken);
+
+    private async Task<string> PutCore(Stream source, long maxBytes, bool retainArtifacts, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(source);
         if (maxBytes <= 0)
@@ -57,7 +64,7 @@ public sealed class MediaStore
         }
         finally
         {
-            if (File.Exists(temporary))
+            if (!retainArtifacts && File.Exists(temporary))
                 File.Delete(temporary);
         }
     }
