@@ -7,7 +7,9 @@ public interface ILocalLibraryApi : IComputeService
 {
     Task<bool> Register(string username, string email, string password, CancellationToken cancellationToken = default);
     Task<bool> Confirm(string userId, string code, CancellationToken cancellationToken = default);
+    Task ResendConfirmation(string email, CancellationToken cancellationToken = default);
     Task<string?> Login(string login, string password, CancellationToken cancellationToken = default);
+    Task<string> WhoAmI(string token, CancellationToken cancellationToken = default);
     Task RequestPasswordReset(string email, CancellationToken cancellationToken = default);
     Task<bool> ResetPassword(string userId, string code, string password, CancellationToken cancellationToken = default);
     Task Logout(string token, CancellationToken cancellationToken = default);

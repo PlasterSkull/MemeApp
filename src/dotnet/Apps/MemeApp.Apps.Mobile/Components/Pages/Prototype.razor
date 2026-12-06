@@ -1,0 +1,340 @@
+@page "/prototype"
+@implements IAsyncDisposable
+@using System.Security.Cryptography
+@using System.Text
+@using ActualLab.Fusion
+@using ActualLab.Rpc
+@using MemeApp.Demo.Contracts
+@using MemeApp.Local.Contracts
+@using MemeApp.Sync
+@using MemeApp.Sync.Client
+@using Microsoft.Extensions.DependencyInjection
+
+<PageTitle>Небезопасный тест офлайн</PageTitle>
+<h1>Небезопасный тест офлайн</h1>
+<p><strong>Только одноразовые тестовые аккаунты и файлы.</strong> Соединение без TLS,
+    токены и почта не защищены от локальных процессов. Это не приватная библиотека.
+    Нужен отдельный тестовый сервер на 127.0.0.1:35544; подключение Android через adb reverse не проверено.</p>
+
+@if (replica is null)
+{
+    <h2>Тестовая учётная запись</h2>
+    <input aria-label="Логин" placeholder="Логин" @bind="username" />
+    <input aria-label="Email" placeholder="test@example.test" @bind="email" />
+    <input aria-label="Пароль" type="password" placeholder="Тестовый пароль" @bind="password" />
+    <button @onclick="Register" disabled="@busy">Регистрация</button>
+    <button @onclick="Login" disabled="@busy">Вход по логину или email</button>
+    <button @onclick="OpenOffline" disabled="@busy">Открыть последний тест офлайн</button>
+    <p>Для регистрации укажите логин и почту. Для входа введите логин в первое поле или почту во второе.</p>
+    <h3>Подтверждение почты</h3>
+    <p>Возьмите userId и token из JSON в тестовой папке mailbox сервера.</p>
+    <input aria-label="User ID" placeholder="userId" @bind="userId" />
+    <input aria-label="Код подтверждения" placeholder="token" @bind="code" />
+    <button @onclick="Confirm" disabled="@busy">Подтвердить</button>
+    <button @onclick="Resend" disabled="@busy">Отправить повторно</button>
+    <h3>Восстановление пароля</h3>
+    <p>Укажите email и запросите код; затем вставьте userId и token из нового письма и новый пароль.</p>
+    <button @onclick="RequestReset" disabled="@busy">Запросить сброс</button>
+    <button @onclick="ResetPassword" disabled="@busy">Установить указанный пароль</button>
+}
+else
+{
+    <p>@(token is null ? "Офлайн: для синхронизации войдите заново." : "Сохранён тестовый токен; синхронизация запускается автоматически, пока сессия действительна.")</p>
+    <button @onclick="Synchronize" disabled="@(busy || token is null)">Синхронизировать</button>
+    <button @onclick="Close" disabled="@busy">Закрыть библиотеку</button>
+    <label for="prototype-tags">Теги нового файла через запятую</label>
+    <input id="prototype-tags" @bind="newTags" />
+    <InputFile OnChange="Import" disabled="@busy" accept="image/png,image/jpeg,image/gif,video/mp4,video/webm" />
+    <button @onclick="ImportClipboard" disabled="@busy">Добавить из буфера (Windows)</button>
+    <label for="prototype-search">Поиск по всем тегам</label>
+    <input id="prototype-search" @bind="search" @bind:event="oninput" />
+    @foreach (var conflict in replica.Conflicts().Where(x => !x.Resolved))
+    {
+        <section>
+            <strong>Конфликт тегов</strong>
+            <p>Локально: @string.Join(", ", conflict.Local)</p>
+            <p>На сервере: @string.Join(", ", conflict.Remote)</p>
+            <button @onclick="() => Resolve(conflict, conflict.Local)" disabled="@busy">Оставить локальные</button>
+            <button @onclick="() => Resolve(conflict, conflict.Remote)" disabled="@busy">Оставить серверные</button>
+            <button @onclick="() => Resolve(conflict, conflict.Local.Concat(conflict.Remote).Distinct(StringComparer.OrdinalIgnoreCase).ToArray())" disabled="@busy">Объединить</button>
+        </section>
+    }
+    <div class="gallery">
+        @foreach (var entry in entries.Where(x => TagSearch.Matches(string.Join(",", x.Tags), search)))
+        {
+            <article class="meme">
+                @if (entry.ContentType.StartsWith("video/", StringComparison.Ordinal))
+                {
+                    <video src="@entry.Uri" controls preload="metadata"></video>
+                }
+                else
+                {
+                    <img src="@entry.Uri" alt="@entry.Name" />
+                }
+                <strong>@entry.Name</strong>
+                <div>@string.Join(", ", entry.Tags)</div>
+                <button @onclick="() => BeginEdit(entry)" disabled="@busy">Изменить теги</button>
+                @if (editing == entry.Id)
+                {
+                    <input aria-label="Новые теги" @bind="editTags" />
+                    <button @onclick="SaveEdit" disabled="@busy">Сохранить</button>
+                    <button @onclick="() => editing = null" disabled="@busy">Отмена</button>
+                }
+            </article>
+        }
+    </div>
+}
+<p role="status">@status</p>
+
+@code {
+    private sealed record DisplayEntry(Guid Id, string Name, string ContentType, string Uri, string[] Tags);
+    private ServiceProvider? client;
+    private ILocalLibraryApi? api;
+    private ReplicaStore? replica;
+    private string? token;
+    private string? mediaDirectory;
+    private string username = "", email = "", password = "", userId = "", code = "";
+    private string status = "Сначала запустите отдельный тестовый сервер.";
+    private string newTags = "", search = "", editTags = "";
+    private Guid? editing;
+    private bool busy;
+    private List<DisplayEntry> entries = [];
+    private readonly CancellationTokenSource stop = new();
+    private readonly SemaphoreSlim synchronization = new(1, 1);
+    private Task? background;
+
+    protected override void OnInitialized()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        var fusion = services.AddFusion();
+        fusion.Rpc.AddWebSocketClient("http://127.0.0.1:35544/");
+        fusion.AddClient<ILocalLibraryApi>();
+        client = services.BuildServiceProvider();
+        api = client.GetRequiredService<ILocalLibraryApi>();
+    }
+
+    private static string[] Tags(string value) => value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    private static string Root(string account)
+    {
+        var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(account)));
+        var isolated = Environment.GetEnvironmentVariable("MEMEAPP_TEST_ISOLATED_ROOT");
+        var parent = !string.IsNullOrWhiteSpace(isolated) && Path.IsPathFullyQualified(isolated)
+            ? isolated : FileSystem.AppDataDirectory;
+        return Path.Combine(parent, "memeapp-disposable-prototype", key);
+    }
+    private static string Owner(string id) => "127.0.0.1:35544/" + id;
+    private static string SessionKey(string account) => "memeapp-test-session-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(account)));
+    private static bool IsIsolatedTest => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MEMEAPP_TEST_ISOLATED_ROOT"));
+
+    private async Task Run(Func<CancellationToken, Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        try { await action(timeout.Token); }
+        catch (OperationCanceledException) { status = "Время запроса истекло или операция отменена; проверьте состояние перед повтором."; }
+        catch (Exception) { status = "Операция не выполнена или её результат неизвестен. Проверьте тестовый сервер и данные."; }
+        finally { busy = false; }
+    }
+
+    private Task Register() => Run(async ct =>
+    {
+        try { status = await api!.Register(username, email, password, ct) ? "Тестовая регистрация создана; проверьте mailbox." : "Регистрация отклонена."; }
+        finally { password = ""; }
+    });
+    private Task Confirm() => Run(async ct => { status = await api!.Confirm(userId, code, ct) ? "Почта подтверждена." : "Подтверждение отклонено."; code = ""; });
+    private Task Resend() => Run(async ct => { await api!.ResendConfirmation(email, ct); status = "Если аккаунт существует, сообщение отправлено."; });
+    private Task RequestReset() => Run(async ct => { await api!.RequestPasswordReset(email, ct); status = "Если аккаунт подтверждён, сообщение отправлено."; });
+    private Task ResetPassword() => Run(async ct =>
+    {
+        try { status = await api!.ResetPassword(userId, code, password, ct) ? "Пароль изменён." : "Сброс отклонён."; }
+        finally { password = ""; code = ""; }
+    });
+
+    private Task Login() => Run(async ct =>
+    {
+        string? signedIn;
+        try { signedIn = await api!.Login(string.IsNullOrWhiteSpace(username) ? email : username, password, ct); }
+        finally { password = ""; }
+        if (signedIn is null) { status = "Вход отклонён."; return; }
+        var account = Owner(await api!.WhoAmI(signedIn, ct));
+        var root = Root(account);
+        Directory.CreateDirectory(root);
+        var candidate = new ReplicaStore(Path.Combine(root, "replica.sqlite"), account);
+        try
+        {
+            var folder = Path.Combine(root, "media");
+            if (!await new ReplicaSynchronizer(api, candidate, folder, 8_000_000).Synchronize(signedIn, ct))
+                status = "Обнаружен конфликт; выберите вариант.";
+            replica = candidate;
+            mediaDirectory = folder;
+            token = signedIn;
+            if (!IsIsolatedTest)
+            {
+                Preferences.Default.Set("memeapp-test-last-account", account);
+                try { await SecureStorage.Default.SetAsync(SessionKey(account), signedIn); }
+                catch (Exception) { token = signedIn; } // Current session works; offline restart may require login.
+            }
+            await Refresh();
+            background ??= Background();
+            if (!replica.Conflicts().Any(x => !x.Resolved)) status = "Тестовая библиотека открыта.";
+        }
+        catch
+        {
+            if (ReferenceEquals(replica, candidate)) { replica = null; mediaDirectory = null; token = null; entries = []; }
+            candidate.Dispose();
+            throw;
+        }
+    });
+
+    private Task OpenOffline() => Run(async ct =>
+    {
+        var account = IsIsolatedTest ? "" : Preferences.Default.Get("memeapp-test-last-account", "");
+        if (string.IsNullOrWhiteSpace(account)) { status = "Сначала выполните вход и полную загрузку."; return; }
+        var root = Root(account);
+        var path = Path.Combine(root, "replica.sqlite");
+        if (!File.Exists(path)) { status = "Локальная библиотека отсутствует; войдите заново."; return; }
+        replica = new ReplicaStore(path, account);
+        mediaDirectory = Path.Combine(root, "media");
+        try { token = await SecureStorage.Default.GetAsync(SessionKey(account)); }
+        catch (Exception) { token = null; }
+        try { await Refresh(); }
+        catch { replica.Dispose(); replica = null; mediaDirectory = null; token = null; entries = []; throw; }
+        if (token is not null) background ??= Background();
+        status = token is null ? "Офлайн-библиотека открыта; для синхронизации войдите заново." : "Офлайн-библиотека открыта; будет выполнена попытка синхронизации.";
+    });
+
+    private Task Synchronize() => Run(async ct =>
+    {
+        if (token is null || replica is null || mediaDirectory is null) return;
+        await synchronization.WaitAsync(ct);
+        try
+        {
+            var success = await new ReplicaSynchronizer(api!, replica, mediaDirectory, 8_000_000).Synchronize(token, ct);
+            await Refresh();
+            status = success ? "Тестовая синхронизация завершена." : "Есть конфликт: выберите вариант.";
+        }
+        finally { synchronization.Release(); }
+    });
+
+    private async Task Background()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(20));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(stop.Token))
+                await InvokeAsync(async () => { if (!busy && token is not null && replica is not null) { await Synchronize(); StateHasChanged(); } });
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private Task Import(InputFileChangeEventArgs args) => Run(async ct =>
+    {
+        var file = args.File;
+        if (file.ContentType is not ("image/png" or "image/jpeg" or "image/gif" or "video/mp4" or "video/webm"))
+            throw new InvalidOperationException("Unsupported media.");
+        var media = new MediaStore(mediaDirectory!);
+        await using var stream = file.OpenReadStream(8_000_000, ct);
+        var id = await media.Put(stream, 8_000_000, ct);
+        await replica!.CreateLocal(Guid.NewGuid(), Tags(newTags), id, file.ContentType, file.Name, media, ct);
+        newTags = "";
+        await Refresh();
+        status = "Тестовый файл сохранён локально.";
+    });
+
+    private Task ImportClipboard() => Run(async ct =>
+    {
+#if WINDOWS
+        var data = Windows.ApplicationModel.DataTransfer.Clipboard.GetContent();
+        var media = new MediaStore(mediaDirectory!);
+        string id;
+        string name;
+        string type;
+        if (data.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems))
+        {
+            var items = await data.GetStorageItemsAsync();
+            if (items.Count != 1 || items[0] is not Windows.Storage.StorageFile file)
+                throw new InvalidOperationException("Copy one file.");
+            name = file.Name;
+            type = file.ContentType;
+            if (type is not ("image/png" or "image/jpeg" or "image/gif" or "video/mp4" or "video/webm"))
+                throw new InvalidOperationException("Unsupported media.");
+            using var native = await file.OpenReadAsync();
+            using var stream = native.AsStreamForRead();
+            id = await media.Put(stream, 8_000_000, ct);
+        }
+        else if (data.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Bitmap))
+        {
+            var reference = await data.GetBitmapAsync();
+            using var native = await reference.OpenReadAsync();
+            type = native.ContentType;
+            if (type is not ("image/png" or "image/jpeg" or "image/gif"))
+                throw new InvalidOperationException("Unsupported clipboard image.");
+            name = type == "image/jpeg" ? "clipboard.jpg" : type == "image/gif" ? "clipboard.gif" : "clipboard.png";
+            using var stream = native.AsStreamForRead();
+            id = await media.Put(stream, 8_000_000, ct);
+        }
+        else
+            throw new InvalidOperationException("No supported clipboard media.");
+        await replica!.CreateLocal(Guid.NewGuid(), Tags(newTags), id, type, name, media, ct);
+        newTags = "";
+        await Refresh();
+        status = "Файл из буфера сохранён локально.";
+#else
+        await Task.CompletedTask;
+        status = "Буфер изображений пока поддерживается только в тестовом Windows-клиенте.";
+#endif
+    });
+
+    private void BeginEdit(DisplayEntry entry) { editing = entry.Id; editTags = string.Join(", ", entry.Tags); }
+    private Task SaveEdit() => Run(async ct =>
+    {
+        if (editing is not { } id) return;
+        replica!.Edit(id, Tags(editTags));
+        editing = null;
+        await Refresh();
+        status = "Теги сохранены локально.";
+    });
+    private Task Resolve(ReplicaConflict conflict, string[] chosen) => Run(async ct =>
+    {
+        replica!.Resolve(conflict.OperationId, chosen);
+        await Refresh();
+        status = "Выбор сохранён локально.";
+    });
+
+    private async Task Refresh()
+    {
+        var next = new List<DisplayEntry>();
+        var media = new MediaStore(mediaDirectory!);
+        foreach (var item in replica!.List())
+        {
+            var info = replica.ReadMedia(item.Id);
+            if (info is null) continue;
+            await using var stream = media.OpenRead(info.MediaId);
+            if (stream.Length > 8_000_000) throw new InvalidDataException("Media too large.");
+            using var buffer = new MemoryStream();
+            await stream.CopyToAsync(buffer);
+            next.Add(new(item.Id, info.Name, info.ContentType, $"data:{info.ContentType};base64,{Convert.ToBase64String(buffer.ToArray())}", item.DesiredTags));
+        }
+        entries = next;
+    }
+
+    private Task Close() => Run(ct =>
+    {
+        replica?.Dispose(); replica = null; token = null; mediaDirectory = null; entries = []; editing = null;
+        status = "Тестовая библиотека закрыта.";
+        return Task.CompletedTask;
+    });
+
+    public async ValueTask DisposeAsync()
+    {
+        stop.Cancel();
+        if (background is not null) await background;
+        replica?.Dispose();
+        if (client is not null) await client.DisposeAsync();
+        synchronization.Dispose();
+        stop.Dispose();
+    }
+}

@@ -22,12 +22,20 @@ public class LocalLibraryApi(IServiceScopeFactory scopes, LocalSessions sessions
         return await scope.ServiceProvider.GetRequiredService<AccountService>().Confirm(userId, code);
     }
 
+    public async Task ResendConfirmation(string email, CancellationToken cancellationToken = default)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<AccountService>().ResendConfirmation(email, cancellationToken);
+    }
+
     public async Task<string?> Login(string login, string password, CancellationToken cancellationToken = default)
     {
         await using var scope = scopes.CreateAsyncScope();
         var user = await scope.ServiceProvider.GetRequiredService<AccountService>().CheckPassword(login, password);
         return user is null ? null : await sessions.Issue(scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser>>(), user);
     }
+
+    public Task<string> WhoAmI(string token, CancellationToken cancellationToken = default) => Owner(token);
 
     public async Task RequestPasswordReset(string email, CancellationToken cancellationToken = default)
     {
