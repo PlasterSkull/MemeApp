@@ -10,6 +10,7 @@ using MemeApp.Library.Server;
 using MemeApp.Local.Contracts;
 using MemeApp.Local.Services;
 using MemeApp.Sync;
+using MemeApp.Sync.Client;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 
@@ -39,6 +40,21 @@ static async Task Push(ILocalLibraryApi api, string token, OfflineOutbox outbox,
         else
             throw new InvalidOperationException("Unknown server result.");
     }
+}
+static async Task PushReplica(ILocalLibraryApi api, string token, ReplicaStore replica, Guid itemId, CancellationToken ct)
+{
+    var operation = replica.Prepare(itemId);
+    if (operation is null)
+        return;
+    var json = await api.UpdateTags(token, operation.Id, itemId, operation.BaseRevision,
+        JsonSerializer.Deserialize<string[]>(operation.LocalValue)!, ct);
+    var result = JsonSerializer.Deserialize<TagUpdateResult>(json)!;
+    if (result.Status == "applied")
+        replica.Applied(itemId, operation.Id, result.Revision, result.Value);
+    else if (result.Status == "conflict")
+        replica.Conflict(itemId, operation.Id, result.Revision, result.Remote);
+    else
+        throw new InvalidOperationException("Unknown server result.");
 }
 
 var directory = Path.Combine(Path.GetTempPath(), $"memeapp-rpc-{Guid.NewGuid():N}");
@@ -126,6 +142,21 @@ try
             await Push(bobApi, otherAlice, b, ct);
             Check((await api.Read(alice, rename, ct))?.Contains("chosen") == true, "RPC resolution not applied");
         }
+        var replicaItem = Guid.NewGuid();
+        await api.Create(alice, Guid.NewGuid(), replicaItem, ["base"], ct);
+        using (var replica = new ReplicaStore(Path.Combine(directory, "replica.sqlite"), "test/alice"))
+        {
+            replica.Install(replicaItem, 1, ["base"]);
+            replica.Edit(replicaItem, ["base", "offline"]);
+            var pending = replica.Prepare(replicaItem)!;
+            replica.Edit(replicaItem, ["base", "offline", "later"]);
+            var json = await api.UpdateTags(alice, pending.Id, replicaItem, pending.BaseRevision, ["base", "offline"], ct);
+            var accepted = JsonSerializer.Deserialize<TagUpdateResult>(json)!;
+            replica.Applied(replicaItem, pending.Id, accepted.Revision, accepted.Value);
+            Check(replica.Read(replicaItem)!.DesiredTags.Contains("later"), "Edit during RPC was lost");
+            await PushReplica(api, alice, replica, replicaItem, ct);
+            Check((await api.Read(alice, replicaItem, ct))?.Contains("later") == true, "Later edit not synced");
+        }
         var mediaBytes = new byte[3_000_000];
         new Random(11).NextBytes(mediaBytes);
         var upload = Guid.NewGuid();
@@ -150,11 +181,15 @@ try
         await api.AttachMedia(alice, attachmentId, item, mediaId, "video/mp4", "test.mp4", ct);
         Check((await api.GetMediaInfo(alice, item, ct))?.Contains(mediaId) == true, "Media metadata not linked");
         Check(await bobApi.GetMediaInfo(bob, item, ct) is null, "Media metadata leaked across owners");
-        Check(JsonDocument.Parse(await api.List(alice, ct)).RootElement.GetArrayLength() == 2, "Owner library listing incomplete");
+        Check(JsonDocument.Parse(await api.List(alice, ct)).RootElement.GetArrayLength() == 3, "Owner library listing incomplete");
         Check(JsonDocument.Parse(await bobApi.List(bob, ct)).RootElement.GetArrayLength() == 0, "Library listing leaked across owners");
         await ExpectDenied<FileNotFoundException>(() => bobApi.AttachMedia(bob, Guid.NewGuid(), item, mediaId, "video/mp4", "x", ct));
         Check(await api.UploadChunk(alice, upload, 0, mediaBytes.AsSpan(0, 100).ToArray(), ct) == mediaBytes.Length,
             "Completed upload retry failed");
+        var localMediaDirectory = Path.Combine(directory, "local-media");
+        var transfer = new MediaTransfer(api, localMediaDirectory, 8_000_000);
+        Check(await transfer.Upload(alice, upload, new MemoryStream(mediaBytes), ct) == mediaId, "Client upload retry failed");
+        await transfer.Download(alice, mediaId, ct);
         await ExpectDenied<FileNotFoundException>(() => bobApi.ReadMedia(bob, mediaId, 0, 100, ct));
         using (var downloaded = new MemoryStream())
         {
@@ -174,6 +209,12 @@ try
         Check(await api.Read(newAlice, item, ct) is not null, "New session lost owner");
         await api.Logout(newAlice, ct);
         await ExpectDenied<UnauthorizedAccessException>(() => api.Read(newAlice, item, ct));
+        await clientProvider.DisposeAsync();
+        await bobProvider.DisposeAsync();
+        await app.StopAsync();
+        await new MediaStore(localMediaDirectory).Verify(mediaId);
+        using (var offline = new MediaStore(localMediaDirectory).OpenRead(mediaId))
+            Check(offline.Length == mediaBytes.Length, "Offline media was not available after stopping server");
         Console.WriteLine("PASS: loopback Fusion RPC identity, owner isolation, tag merge, media, reset and session revocation");
     }
     finally

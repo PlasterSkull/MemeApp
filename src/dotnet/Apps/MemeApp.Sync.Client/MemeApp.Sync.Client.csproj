@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../MemeApp.Local.Contracts/MemeApp.Local.Contracts.csproj" />
+    <ProjectReference Include="../../Shared/MemeApp.Sync/MemeApp.Sync.csproj" />
+  </ItemGroup>
+</Project>

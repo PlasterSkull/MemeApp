@@ -1,0 +1,279 @@
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+
+namespace MemeApp.Sync;
+
+// Prototype transactional metadata replica. Original media and initial authentication are separate.
+public sealed class ReplicaStore : IDisposable
+{
+    private readonly SqliteConnection _db;
+    private readonly object _gate = new();
+
+    public ReplicaStore(string path, string accountId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
+        _db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+        try
+        {
+            _db.Open();
+            using (var schema = _db.CreateCommand())
+            {
+                schema.CommandText = """
+                    PRAGMA foreign_keys = ON;
+                    CREATE TABLE IF NOT EXISTS ReplicaOwner (Id TEXT NOT NULL);
+                    CREATE TABLE IF NOT EXISTS ReplicaItems (
+                        Id TEXT PRIMARY KEY NOT NULL, Revision INTEGER NOT NULL, ServerTags TEXT NOT NULL,
+                        DesiredTags TEXT NOT NULL, Conflict INTEGER NOT NULL DEFAULT 0);
+                    CREATE TABLE IF NOT EXISTS ReplicaPending (
+                        OperationId TEXT PRIMARY KEY NOT NULL, ItemId TEXT NOT NULL UNIQUE,
+                        BaseRevision INTEGER NOT NULL, BaseTags TEXT NOT NULL, SubmittedTags TEXT NOT NULL,
+                        FOREIGN KEY (ItemId) REFERENCES ReplicaItems(Id));
+                    CREATE TABLE IF NOT EXISTS ReplicaConflicts (
+                        OperationId TEXT PRIMARY KEY NOT NULL, ItemId TEXT NOT NULL, RemoteRevision INTEGER NOT NULL,
+                        BaseTags TEXT NOT NULL, SubmittedTags TEXT NOT NULL, LocalTags TEXT NOT NULL, RemoteTags TEXT NOT NULL,
+                        Resolved INTEGER NOT NULL DEFAULT 0);
+                    CREATE TABLE IF NOT EXISTS ReplicaOperationIds (Id TEXT PRIMARY KEY NOT NULL);
+                    """;
+                schema.ExecuteNonQuery();
+            }
+            using var tx = _db.BeginTransaction();
+            using var query = Command(tx, "SELECT Id FROM ReplicaOwner LIMIT 1");
+            var existing = (string?)query.ExecuteScalar();
+            if (existing is null)
+                Execute(tx, "INSERT INTO ReplicaOwner (Id) VALUES ($owner)", ("$owner", accountId));
+            else if (!StringComparer.Ordinal.Equals(accountId, existing))
+                throw new InvalidOperationException("Replica belongs to another account.");
+            tx.Commit();
+        }
+        catch
+        {
+            _db.Dispose();
+            throw;
+        }
+    }
+
+    // Never overwrite local work or a pending operation with a fresh server snapshot.
+    public void Install(Guid itemId, long revision, string[] tags) => Locked(() => InstallCore(itemId, revision, tags));
+    public ReplicaItem? Read(Guid itemId) => Locked(() => ReadCore(itemId));
+    public void Edit(Guid itemId, string[] tags) => Locked(() => EditCore(itemId, tags));
+    public OfflineOperation? Prepare(Guid itemId) => Locked(() => PrepareCore(itemId));
+    public void Applied(Guid itemId, Guid operationId, long revision, string[] serverTags) => Locked(() => AppliedCore(itemId, operationId, revision, serverTags));
+    public void Conflict(Guid itemId, Guid operationId, long remoteRevision, string[] serverTags) => Locked(() => ConflictCore(itemId, operationId, remoteRevision, serverTags));
+    public void Resolve(Guid operationId, string[] chosenTags) => Locked(() => ResolveCore(operationId, chosenTags));
+    public ReplicaConflict[] Conflicts() => Locked(ConflictsCore);
+
+    private void InstallCore(Guid itemId, long revision, string[] tags)
+    {
+        if (itemId == Guid.Empty || revision < 1)
+            throw new ArgumentException("Invalid snapshot.");
+        var json = Encode(tags);
+        using var tx = _db.BeginTransaction();
+        var item = Find(tx, itemId);
+        if (item is not null && (item.HasConflict || !Equal(item.ServerTags, item.DesiredTags) || Pending(tx, itemId) is not null))
+            throw new InvalidOperationException("Cannot overwrite local work.");
+        if (item is not null && revision < item.ServerRevision)
+            throw new InvalidOperationException("Cannot install an older snapshot.");
+        if (item is not null && revision == item.ServerRevision && !Equal(item.ServerTags, Decode(json)))
+            throw new InvalidOperationException("Snapshot disagrees with an existing revision.");
+        Execute(tx, """
+            INSERT INTO ReplicaItems (Id, Revision, ServerTags, DesiredTags, Conflict)
+            VALUES ($id, $rev, $tags, $tags, 0)
+            ON CONFLICT(Id) DO UPDATE SET Revision = $rev, ServerTags = $tags, DesiredTags = $tags
+            """, ("$id", Id(itemId)), ("$rev", revision), ("$tags", json));
+        tx.Commit();
+    }
+
+    private ReplicaItem? ReadCore(Guid itemId)
+    {
+        using var tx = _db.BeginTransaction();
+        var result = Find(tx, itemId);
+        tx.Commit();
+        return result;
+    }
+
+    private void EditCore(Guid itemId, string[] tags)
+    {
+        var json = Encode(tags);
+        using var tx = _db.BeginTransaction();
+        if (Execute(tx, "UPDATE ReplicaItems SET DesiredTags = $tags WHERE Id = $id",
+            ("$tags", json), ("$id", Id(itemId))) != 1)
+            throw new KeyNotFoundException("Replica item not found.");
+        tx.Commit();
+    }
+
+    // Persist the immutable operation before attempting RPC; retry exactly this id and payload.
+    private OfflineOperation? PrepareCore(Guid itemId)
+    {
+        using var tx = _db.BeginTransaction();
+        var item = Find(tx, itemId) ?? throw new KeyNotFoundException("Replica item not found.");
+        if (item.HasConflict)
+            throw new InvalidOperationException("Resolve the conflict before syncing.");
+        var pending = Pending(tx, itemId);
+        if (pending is not null)
+        {
+            tx.Commit();
+            return pending;
+        }
+        if (Equal(item.ServerTags, item.DesiredTags))
+        {
+            tx.Commit();
+            return null;
+        }
+        var operation = new OfflineOperation(Guid.NewGuid(), item.Id, item.ServerRevision, Encode(item.ServerTags), Encode(item.DesiredTags));
+        Execute(tx, "INSERT INTO ReplicaOperationIds (Id) VALUES ($id)", ("$id", Id(operation.Id)));
+        Execute(tx, """
+            INSERT INTO ReplicaPending (OperationId, ItemId, BaseRevision, BaseTags, SubmittedTags)
+            VALUES ($op, $item, $revision, $base, $submitted)
+            """, ("$op", Id(operation.Id)), ("$item", Id(item.Id)), ("$revision", item.ServerRevision),
+            ("$base", operation.BaseValue), ("$submitted", operation.LocalValue));
+        tx.Commit();
+        return operation;
+    }
+
+    private void AppliedCore(Guid itemId, Guid operationId, long revision, string[] serverTags)
+    {
+        var remote = Decode(Encode(serverTags));
+        using var tx = _db.BeginTransaction();
+        var item = Find(tx, itemId) ?? throw new KeyNotFoundException("Replica item not found.");
+        var operation = Pending(tx, itemId);
+        if (operation is null || operation.Id != operationId || revision < operation.BaseRevision)
+            throw new InvalidOperationException("Unexpected acknowledgement.");
+        if (revision == operation.BaseRevision && !Equal(Decode(operation.BaseValue), remote))
+            throw new InvalidOperationException("Acknowledgement disagrees with the base revision.");
+        var submitted = Decode(operation.LocalValue);
+        if (PotentialRenameConflict(submitted, item.DesiredTags, remote))
+            SaveConflict(tx, operation, revision, submitted, item.DesiredTags, remote);
+        else
+        {
+            var desired = ThreeWayMerge.Tags(submitted, item.DesiredTags, remote);
+            Execute(tx, "UPDATE ReplicaItems SET Revision = $revision, ServerTags = $remote, DesiredTags = $desired WHERE Id = $id",
+                ("$revision", revision), ("$remote", Encode(remote)), ("$desired", Encode(desired)), ("$id", Id(itemId)));
+        }
+        Execute(tx, "DELETE FROM ReplicaPending WHERE OperationId = $op", ("$op", Id(operationId)));
+        tx.Commit();
+    }
+
+    private void ConflictCore(Guid itemId, Guid operationId, long remoteRevision, string[] serverTags)
+    {
+        var remote = Decode(Encode(serverTags));
+        using var tx = _db.BeginTransaction();
+        var item = Find(tx, itemId) ?? throw new KeyNotFoundException("Replica item not found.");
+        var operation = Pending(tx, itemId);
+        if (operation is null || operation.Id != operationId || remoteRevision <= operation.BaseRevision)
+            throw new InvalidOperationException("Unexpected conflict.");
+        SaveConflict(tx, operation, remoteRevision, Decode(operation.BaseValue), item.DesiredTags, remote);
+        Execute(tx, "DELETE FROM ReplicaPending WHERE OperationId = $op", ("$op", Id(operationId)));
+        tx.Commit();
+    }
+
+    // Resolution preserves the entire conflict record and will be sent as a fresh operation.
+    private void ResolveCore(Guid operationId, string[] chosenTags)
+    {
+        var chosen = Encode(chosenTags);
+        using var tx = _db.BeginTransaction();
+        string item;
+        long revision;
+        string remote;
+        using (var query = Command(tx, "SELECT ItemId, RemoteRevision, RemoteTags FROM ReplicaConflicts WHERE OperationId = $op AND Resolved = 0",
+            ("$op", Id(operationId))))
+        using (var reader = query.ExecuteReader())
+        {
+            if (!reader.Read())
+                throw new InvalidOperationException("Unresolved conflict not found.");
+            item = reader.GetString(0);
+            revision = reader.GetInt64(1);
+            remote = reader.GetString(2);
+        }
+        Execute(tx, "UPDATE ReplicaItems SET Revision = $rev, ServerTags = $remote, DesiredTags = $chosen, Conflict = 0 WHERE Id = $item",
+            ("$rev", revision), ("$remote", remote), ("$chosen", chosen), ("$item", item));
+        Execute(tx, "UPDATE ReplicaConflicts SET Resolved = 1 WHERE OperationId = $op", ("$op", Id(operationId)));
+        tx.Commit();
+    }
+
+    private ReplicaConflict[] ConflictsCore()
+    {
+        using var command = _db.CreateCommand();
+        command.CommandText = "SELECT OperationId, ItemId, RemoteRevision, BaseTags, SubmittedTags, LocalTags, RemoteTags, Resolved FROM ReplicaConflicts ORDER BY rowid";
+        using var reader = command.ExecuteReader();
+        var result = new List<ReplicaConflict>();
+        while (reader.Read())
+            result.Add(new(Guid.Parse(reader.GetString(0)), Guid.Parse(reader.GetString(1)), reader.GetInt64(2),
+                Decode(reader.GetString(3)), Decode(reader.GetString(4)), Decode(reader.GetString(5)), Decode(reader.GetString(6)), reader.GetInt64(7) != 0));
+        return result.ToArray();
+    }
+
+    private void SaveConflict(SqliteTransaction tx, OfflineOperation operation, long remoteRevision, string[] baseline, string[] local, string[] remote)
+    {
+        Execute(tx, """
+            INSERT INTO ReplicaConflicts (OperationId, ItemId, RemoteRevision, BaseTags, SubmittedTags, LocalTags, RemoteTags)
+            VALUES ($op, $item, $revision, $base, $submitted, $local, $remote)
+            """, ("$op", Id(operation.Id)), ("$item", Id(operation.ItemId)), ("$revision", remoteRevision),
+            ("$base", Encode(baseline)), ("$submitted", operation.LocalValue), ("$local", Encode(local)), ("$remote", Encode(remote)));
+        Execute(tx, "UPDATE ReplicaItems SET Conflict = 1 WHERE Id = $id", ("$id", Id(operation.ItemId)));
+    }
+
+    private ReplicaItem? Find(SqliteTransaction tx, Guid itemId)
+    {
+        using var query = Command(tx, "SELECT Revision, ServerTags, DesiredTags, Conflict FROM ReplicaItems WHERE Id = $id", ("$id", Id(itemId)));
+        using var reader = query.ExecuteReader();
+        return reader.Read() ? new(itemId, reader.GetInt64(0), Decode(reader.GetString(1)), Decode(reader.GetString(2)), reader.GetInt64(3) != 0) : null;
+    }
+
+    private OfflineOperation? Pending(SqliteTransaction tx, Guid itemId)
+    {
+        using var query = Command(tx, "SELECT OperationId, BaseRevision, BaseTags, SubmittedTags FROM ReplicaPending WHERE ItemId = $id", ("$id", Id(itemId)));
+        using var reader = query.ExecuteReader();
+        return reader.Read() ? new(Guid.Parse(reader.GetString(0)), itemId, reader.GetInt64(1), reader.GetString(2), reader.GetString(3)) : null;
+    }
+
+    private static bool PotentialRenameConflict(string[] baseline, string[] local, string[] remote)
+    {
+        var comparer = StringComparer.OrdinalIgnoreCase;
+        var removedBoth = baseline.Except(local, comparer).Intersect(baseline.Except(remote, comparer), comparer).Any();
+        var localAdded = local.Except(baseline, comparer).ToHashSet(comparer);
+        var remoteAdded = remote.Except(baseline, comparer).ToHashSet(comparer);
+        return removedBoth && localAdded.Count > 0 && remoteAdded.Count > 0 && !localAdded.SetEquals(remoteAdded);
+    }
+
+    private static bool Equal(string[] a, string[] b) => a.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(b);
+    private static string Encode(string[] tags)
+    {
+        ArgumentNullException.ThrowIfNull(tags);
+        if (tags.Length > 100 || tags.Any(x => x is null || x.Length > 100))
+            throw new ArgumentException("Invalid tags.", nameof(tags));
+        return JsonSerializer.Serialize(ThreeWayMerge.Tags([], tags, []));
+    }
+    private static string[] Decode(string value) => JsonSerializer.Deserialize<string[]>(value) ?? throw new InvalidDataException("Invalid tags.");
+    private static string Id(Guid id) => id.ToString("D");
+
+    private int Execute(SqliteTransaction tx, string sql, params (string Name, object Value)[] parameters)
+    {
+        using var command = Command(tx, sql, parameters);
+        return command.ExecuteNonQuery();
+    }
+
+    private SqliteCommand Command(SqliteTransaction tx, string sql, params (string Name, object Value)[] parameters)
+    {
+        var command = _db.CreateCommand();
+        command.Transaction = tx;
+        command.CommandText = sql;
+        foreach (var (name, value) in parameters)
+            command.Parameters.AddWithValue(name, value);
+        return command;
+    }
+
+    private void Locked(Action action)
+    {
+        lock (_gate)
+            action();
+    }
+
+    private T Locked<T>(Func<T> action)
+    {
+        lock (_gate)
+            return action();
+    }
+
+    public void Dispose() => Locked(_db.Dispose);
+}

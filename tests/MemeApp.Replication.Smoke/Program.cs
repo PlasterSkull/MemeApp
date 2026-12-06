@@ -63,6 +63,41 @@ try
     }
     using (var b = new OfflineOutbox(bPath, "server/test-owner"))
         Check(b.Pending().Length == 0 && b.Conflicts().Single().ResolutionId.HasValue, "Client state did not survive restart");
+    var replicaPath = Path.Combine(directory, "replica.sqlite");
+    var replicaItem = Guid.NewGuid();
+    Guid pendingId;
+    using (var replica = new ReplicaStore(replicaPath, "server/test-owner"))
+    {
+        replica.Install(replicaItem, 1, ["base"]);
+        replica.Edit(replicaItem, ["base", "a"]);
+        var first = replica.Prepare(replicaItem)!;
+        pendingId = first.Id;
+        replica.Edit(replicaItem, ["base", "a", "later"]);
+        Check(replica.Prepare(replicaItem)!.Id == first.Id, "In-flight edit mutated the operation");
+        try
+        {
+            replica.Install(replicaItem, 2, ["other"]);
+            throw new Exception("Snapshot overwrote local work");
+        }
+        catch (InvalidOperationException) { }
+    }
+    using (var replica = new ReplicaStore(replicaPath, "server/test-owner"))
+    {
+        Check(replica.Prepare(replicaItem)!.Id == pendingId, "Pending operation did not survive restart");
+        replica.Applied(replicaItem, pendingId, 2, ["base", "a", "remote"]);
+        var current = replica.Read(replicaItem)!;
+        Check(current.DesiredTags.SequenceEqual(["a", "base", "later", "remote"]), "Edit during flight was lost");
+        var next = replica.Prepare(replicaItem)!;
+        Check(next.BaseRevision == 2 && next.Id != pendingId, "Later edit was not queued against the acknowledged revision");
+        replica.Conflict(replicaItem, next.Id, 3, ["base", "server-change"]);
+        Check(replica.Read(replicaItem)!.HasConflict, "Replica did not enter conflict state");
+        var conflict = replica.Conflicts().Single();
+        Check(conflict.Local.SequenceEqual(["a", "base", "later", "remote"])
+            && conflict.Remote.SequenceEqual(["base", "server-change"]), "Replica conflict lost data");
+        replica.Resolve(conflict.OperationId, ["chosen"]);
+        var resolution = replica.Prepare(replicaItem)!;
+        Check(resolution.BaseRevision == 3 && Decode(resolution.LocalValue).SequenceEqual(["chosen"]), "Replica resolution failed");
+    }
     Console.WriteLine("PASS: two offline journals, server merge, conflict preservation and resolution");
 }
 finally
