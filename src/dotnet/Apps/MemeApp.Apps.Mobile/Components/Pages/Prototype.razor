@@ -76,6 +76,14 @@ else
     </section>
     <label for="prototype-search">Поиск по всем тегам</label>
     <input id="prototype-search" @bind="search" @bind:event="oninput" />
+    <label for="prototype-media-type">Тип медиа</label>
+    <select id="prototype-media-type" @bind="mediaType">
+        <option value="@GalleryMediaType.All">All</option>
+        <option value="@GalleryMediaType.Photo">Photo</option>
+        <option value="@GalleryMediaType.Gif">GIF</option>
+        <option value="@GalleryMediaType.Video">Video</option>
+    </select>
+    <button @onclick="ResetFilters">Сбросить фильтры</button>
     @foreach (var conflict in replica.Conflicts().Where(x => !x.Resolved))
     {
         var currentLocal = replica.Read(conflict.ItemId)?.DesiredTags ?? conflict.Local;
@@ -88,8 +96,13 @@ else
             <button @onclick="() => Resolve(conflict, currentLocal, currentLocal.Concat(conflict.Remote).Distinct(StringComparer.OrdinalIgnoreCase).ToArray())" disabled="@busy">Объединить</button>
         </section>
     }
+    var filtered = entries.Where(x => GalleryFilter.Matches(x.ContentType, string.Join(",", x.Tags), search, mediaType)).ToArray();
+    @if (filtered.Length == 0)
+    {
+        <p>Нет подходящих записей.</p>
+    }
     <div class="gallery">
-        @foreach (var entry in entries.Where(x => TagSearch.Matches(string.Join(",", x.Tags), search)))
+        @foreach (var entry in filtered)
         {
             <article class="meme">
                 @if (entry.Uri is null || unavailable.Contains(entry.Id))
@@ -138,6 +151,8 @@ else
     private string? selectedPin;
     private string status = "Сначала запустите отдельный тестовый сервер.";
     private string newTags = "", search = "", editTags = "";
+    private GalleryMediaType mediaType = GalleryMediaType.All;
+    private void ResetFilters() { search = ""; mediaType = GalleryMediaType.All; }
     private Guid? editing;
     private string[]? editBaseline;
     private bool busy;
@@ -555,6 +570,7 @@ else
     private Task Close() => Run(ct =>
     {
         replica?.Dispose(); replica = null; token = null; mediaDirectory = null; importJournal = null; entries = []; editing = null; editBaseline = null; PrototypeMediaProvider.Close();
+        ResetFilters();
         status = "Тестовая библиотека закрыта.";
         return Task.CompletedTask;
     });
