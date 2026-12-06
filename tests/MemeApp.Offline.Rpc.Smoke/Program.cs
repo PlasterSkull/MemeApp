@@ -33,6 +33,7 @@ try
     var rename = Guid.NewGuid();
     var addedOffline = Guid.NewGuid();
     var bytes = RandomNumberGenerator.GetBytes(200_000);
+    "GIF89a"u8.CopyTo(bytes); // Signature only; this fixture is not a decodable GIF.
     string mediaId;
     string firstToken;
     const string password = "Pass123456!x";
@@ -127,6 +128,7 @@ static class Harness
         await using (var scope = app.Services.CreateAsyncScope())
             await scope.ServiceProvider.GetRequiredService<AccountsDbContext>().Database.EnsureCreatedAsync();
         app.UseWebSockets();
+        app.UseBoundedWebSockets(512 * 1024);
         app.MapRpcWebSocketServer();
         await app.StartAsync();
         return app;

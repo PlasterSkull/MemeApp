@@ -124,8 +124,9 @@ public sealed class ReplicaStore : IDisposable
         using (var query = Command(tx, "SELECT InitialTags FROM ReplicaNewItems WHERE ItemId = $item AND CreateOperationId = $operation",
             ("$item", Id(itemId)), ("$operation", Id(createOperationId))))
             tags = (string?)query.ExecuteScalar() ?? throw new InvalidOperationException("Unexpected publication acknowledgement.");
-        Execute(tx, "UPDATE ReplicaItems SET Revision = 1, ServerTags = $tags WHERE Id = $item AND Revision = 0",
-            ("$tags", tags), ("$item", Id(itemId)));
+        if (Execute(tx, "UPDATE ReplicaItems SET Revision = 1, ServerTags = $tags WHERE Id = $item AND Revision = 0",
+            ("$tags", tags), ("$item", Id(itemId))) != 1)
+            throw new InvalidOperationException("Local item is not awaiting publication.");
         Execute(tx, "DELETE FROM ReplicaNewItems WHERE ItemId = $item", ("$item", Id(itemId)));
         tx.Commit();
     }

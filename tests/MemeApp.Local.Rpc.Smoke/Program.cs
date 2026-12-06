@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Security.Cryptography;
+using System.Net.WebSockets;
 using ActualLab.Fusion;
 using ActualLab.Fusion.Server;
 using ActualLab.Rpc;
@@ -80,6 +81,8 @@ try
     await using (var scope = app.Services.CreateAsyncScope())
         await scope.ServiceProvider.GetRequiredService<AccountsDbContext>().Database.EnsureCreatedAsync();
     app.UseWebSockets();
+    var rejectedFrames = 0;
+    app.UseBoundedWebSockets(512 * 1024, () => Interlocked.Increment(ref rejectedFrames));
     app.MapRpcWebSocketServer();
     await app.StartAsync();
     try
@@ -104,6 +107,9 @@ try
         var ct = timeout.Token;
         const string password = "Pass123456!x";
         Check(await api.Register("alice", "alice@example.test", password, ct), "Alice registration failed");
+        for (var i = 0; i < 8; i++)
+            await api.RequestPasswordReset("missing@example.test", ct);
+        await ExpectDenied<InvalidOperationException>(() => api.RequestPasswordReset("missing@example.test", ct));
         Check(await api.Login("alice", password, ct) is null, "Unconfirmed login succeeded");
         await api.ResendConfirmation("alice@example.test", ct);
         var aliceMail = mailbox.Get("alice@example.test");
@@ -160,6 +166,7 @@ try
         }
         var mediaBytes = new byte[3_000_000];
         new Random(11).NextBytes(mediaBytes);
+        "ftyp"u8.CopyTo(mediaBytes.AsSpan(4, 4)); // Minimal signature, not a playable video.
         var upload = Guid.NewGuid();
         const int chunkSize = 128 * 1024;
         for (var offset = 0; offset < mediaBytes.Length; offset += chunkSize)
@@ -177,6 +184,12 @@ try
         var mediaId = await api.FinishUpload(alice, upload, ct);
         Check(mediaId == Convert.ToHexString(SHA256.HashData(mediaBytes)).ToLowerInvariant(), "Incorrect media digest");
         Check(await api.FinishUpload(alice, upload, ct) == mediaId, "Finalization retry failed");
+        var invalidItem = Guid.NewGuid();
+        await ExpectDenied<InvalidDataException>(() => api.CreateWithMedia(alice, Guid.NewGuid(), invalidItem, [],
+            mediaId, "image/png", "wrong.png", ct));
+        Check(await api.Read(alice, invalidItem, ct) is null, "Rejected media created a partial item");
+        await ExpectDenied<InvalidDataException>(() => api.AttachMedia(alice, Guid.NewGuid(), item, mediaId, "image/png", "wrong.png", ct));
+        Check(await api.GetMediaInfo(alice, item, ct) is null, "Invalid media type changed the item");
         var attachmentId = Guid.NewGuid();
         await api.AttachMedia(alice, attachmentId, item, mediaId, "video/mp4", "test.mp4", ct);
         await api.AttachMedia(alice, attachmentId, item, mediaId, "video/mp4", "test.mp4", ct);
@@ -203,8 +216,8 @@ try
             var pendingNew = creation.NewItems().Single();
             await using (var source = new MediaStore(localMediaDirectory).OpenRead(mediaId))
                 await transfer.Upload(alice, pendingNew.UploadId, source, ct);
-            await api.Create(alice, pendingNew.CreateOperationId, newItemId, pendingNew.InitialTags, ct);
-            await api.AttachMedia(alice, pendingNew.AttachOperationId, newItemId, mediaId, "video/mp4", "offline.mp4", ct);
+            await api.CreateWithMedia(alice, pendingNew.CreateOperationId, newItemId, pendingNew.InitialTags,
+                mediaId, "video/mp4", "offline.mp4", ct);
             // Simulate losing the responses before recording publication locally.
             await new ReplicaPublish(api, creation, localMediaDirectory, 8_000_000).PushNew(alice, ct);
             Check(creation.NewItems().Length == 0 && creation.Read(newItemId)!.DesiredTags.Contains("later-edit"),
@@ -259,6 +272,19 @@ try
         Check(await api.Read(newAlice, item, ct) is not null, "New session lost owner");
         await api.Logout(newAlice, ct);
         await ExpectDenied<UnauthorizedAccessException>(() => api.Read(newAlice, item, ct));
+        using (var attacker = new ClientWebSocket())
+        {
+            var address = new UriBuilder(app.Urls.Single()) { Scheme = "ws", Path = "/rpc/ws", Query = "f=mempack6&clientId=oversized-test" }.Uri;
+            await attacker.ConnectAsync(address, ct);
+            var oversized = new byte[300_000];
+            await attacker.SendAsync(oversized, WebSocketMessageType.Binary, false, ct);
+            try { await attacker.SendAsync(oversized, WebSocketMessageType.Binary, true, ct); }
+            catch (WebSocketException) { }
+            var until = DateTime.UtcNow.AddSeconds(5);
+            while (Volatile.Read(ref rejectedFrames) == 0 && DateTime.UtcNow < until)
+                await Task.Delay(20, ct);
+            Check(Volatile.Read(ref rejectedFrames) == 1, "Oversized fragmented WebSocket message was not rejected");
+        }
         await clientProvider.DisposeAsync();
         await bobProvider.DisposeAsync();
         await app.StopAsync();

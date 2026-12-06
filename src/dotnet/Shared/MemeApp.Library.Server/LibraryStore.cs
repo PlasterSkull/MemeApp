@@ -74,6 +74,39 @@ public sealed class LibraryStore : IDisposable
         tx.Commit();
     }
 
+    // The caller must have verified the complete media for this owner before this transaction.
+    public void CreateMediaItem(string owner, Guid operationId, Guid itemId, string[] tags, MediaInfo media)
+    {
+        ValidateOwner(owner);
+        ValidateMedia(operationId, itemId, media);
+        var json = EncodeTags(tags);
+        var item = itemId.ToString("D");
+        var op = operationId.ToString("D");
+        var fingerprint = Fingerprint($"create-media\n{item}\n{json}\n{JsonSerializer.Serialize(media)}");
+        using var tx = _db.BeginTransaction();
+        using (var prior = Command(tx, "SELECT Fingerprint FROM AppliedOperations WHERE Owner = $owner AND OperationId = $op",
+            ("$owner", owner), ("$op", op)))
+        {
+            var existing = (string?)prior.ExecuteScalar();
+            if (existing is not null)
+            {
+                if (!StringComparer.Ordinal.Equals(existing, fingerprint))
+                    throw new InvalidOperationException("Operation id was already used with different content.");
+                tx.Commit();
+                return;
+            }
+        }
+        Execute(tx, "INSERT INTO Items (Owner, ItemId, Revision, Tags) VALUES ($owner, $item, 1, $tags)",
+            ("$owner", owner), ("$item", item), ("$tags", json));
+        Execute(tx, "INSERT INTO Revisions (Owner, ItemId, Revision, Tags) VALUES ($owner, $item, 1, $tags)",
+            ("$owner", owner), ("$item", item), ("$tags", json));
+        Execute(tx, "INSERT INTO ItemMedia (Owner, ItemId, MediaId, ContentType, Name) VALUES ($owner, $item, $media, $type, $name)",
+            ("$owner", owner), ("$item", item), ("$media", media.MediaId), ("$type", media.ContentType), ("$name", media.Name));
+        Execute(tx, "INSERT INTO AppliedOperations (Owner, OperationId, ItemId, Fingerprint, Result) VALUES ($owner, $op, $item, $fingerprint, $result)",
+            ("$owner", owner), ("$op", op), ("$item", item), ("$fingerprint", fingerprint), ("$result", "{}"));
+        tx.Commit();
+    }
+
     public (long Revision, string[] Tags)? Read(string owner, Guid itemId)
     {
         ValidateOwner(owner);
@@ -130,12 +163,7 @@ public sealed class LibraryStore : IDisposable
     public void AttachMedia(string owner, Guid operationId, Guid itemId, MediaInfo media)
     {
         ValidateOwner(owner);
-        ArgumentNullException.ThrowIfNull(media);
-        if (operationId == Guid.Empty || itemId == Guid.Empty || media.MediaId is null || media.MediaId.Length != 64
-            || media.MediaId.Any(x => !((x >= '0' && x <= '9') || (x >= 'a' && x <= 'f')))
-            || media.ContentType is not ("image/png" or "image/jpeg" or "image/gif" or "video/mp4" or "video/webm")
-            || string.IsNullOrWhiteSpace(media.Name) || media.Name.Length > 200)
-            throw new ArgumentException("Invalid media metadata.", nameof(media));
+        ValidateMedia(operationId, itemId, media);
         var op = operationId.ToString("D");
         var item = itemId.ToString("D");
         var fingerprint = Fingerprint($"attach\n{item}\n{JsonSerializer.Serialize(media)}");
@@ -263,6 +291,16 @@ public sealed class LibraryStore : IDisposable
     private static string Fingerprint(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
     private static void ValidateOwner(string owner) => ArgumentException.ThrowIfNullOrWhiteSpace(owner);
+
+    private static void ValidateMedia(Guid operationId, Guid itemId, MediaInfo media)
+    {
+        ArgumentNullException.ThrowIfNull(media);
+        if (operationId == Guid.Empty || itemId == Guid.Empty || media.MediaId is null || media.MediaId.Length != 64
+            || media.MediaId.Any(x => !((x >= '0' && x <= '9') || (x >= 'a' && x <= 'f')))
+            || media.ContentType is not ("image/png" or "image/jpeg" or "image/gif" or "video/mp4" or "video/webm")
+            || string.IsNullOrWhiteSpace(media.Name) || media.Name.Length > 200)
+            throw new ArgumentException("Invalid media metadata.", nameof(media));
+    }
 
     private int Execute(SqliteTransaction tx, string sql, params (string Name, object Value)[] parameters)
     {

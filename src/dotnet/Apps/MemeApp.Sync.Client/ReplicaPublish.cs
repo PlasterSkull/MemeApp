@@ -18,8 +18,8 @@ public sealed class ReplicaPublish(ILocalLibraryApi api, ReplicaStore replica, s
             var uploaded = await transfer.Upload(token, item.UploadId, source, cancellationToken);
             if (!StringComparer.Ordinal.Equals(uploaded, item.Media.MediaId))
                 throw new InvalidDataException("Uploaded media changed.");
-            await api.Create(token, item.CreateOperationId, item.ItemId, item.InitialTags, cancellationToken);
-            await api.AttachMedia(token, item.AttachOperationId, item.ItemId, uploaded, item.Media.ContentType, item.Media.Name, cancellationToken);
+            await api.CreateWithMedia(token, item.CreateOperationId, item.ItemId, item.InitialTags, uploaded,
+                item.Media.ContentType, item.Media.Name, cancellationToken);
             replica.MarkPublished(item.ItemId, item.CreateOperationId);
         }
     }

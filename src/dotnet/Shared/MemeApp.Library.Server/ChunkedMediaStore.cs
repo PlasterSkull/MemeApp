@@ -105,10 +105,19 @@ public sealed class ChunkedMediaStore(string root, long maxBytes)
         finally { _gate.Release(); }
     }
 
-    public async Task Verify(string owner, string mediaId, CancellationToken cancellationToken = default)
+    public async Task Verify(string owner, string mediaId, string contentType, CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken);
-        try { await new MediaStore(OwnerDirectory(owner)).Verify(mediaId, cancellationToken); }
+        try
+        {
+            var store = new MediaStore(OwnerDirectory(owner));
+            await store.Verify(mediaId, cancellationToken);
+            await using var file = store.OpenRead(mediaId);
+            var prefix = new byte[16];
+            var count = await file.ReadAtLeastAsync(prefix, prefix.Length, throwOnEndOfStream: false, cancellationToken);
+            if (!MediaSignatures.Matches(contentType, prefix.AsSpan(0, count)))
+                throw new InvalidDataException("Media signature does not match the declared content type.");
+        }
         finally { _gate.Release(); }
     }
 

@@ -1,0 +1,10 @@
+<Project Sdk="Aspire.AppHost.Sdk/13.6.5">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Avoid selecting an older CLI-bundled dashboard without verifying its version. -->
+    <AspireUseCliBundle>false</AspireUseCliBundle>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../MemeApp.Local.Server/MemeApp.Local.Server.csproj" />
+  </ItemGroup>
+</Project>

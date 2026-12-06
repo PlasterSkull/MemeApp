@@ -43,10 +43,17 @@ async function fillSelector(rawSelector, value) {
 async function click(text) {
     await evaluate(`(()=>{let b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()===${JSON.stringify(text)});if(!b)throw Error('missing button');b.click()})()`);
 }
+async function uploadFile(filename) {
+    const doc = await call('DOM.getDocument', { depth: -1 });
+    const input = await call('DOM.querySelector', { nodeId: doc.result.root.nodeId, selector: 'input[type="file"]' });
+    const result = await call('DOM.setFileInputFiles', { nodeId: input.result.nodeId, files: [filename] });
+    if (result.error)
+        throw new Error('File injection failed');
+}
 async function waitForServer() {
     for (let i = 0; i < 100; i++) {
         const connected = await new Promise(resolve => {
-            const socket = net.createConnection(35544, '127.0.0.1');
+            const socket = net.createConnection(Number(process.env.TEST_SERVER_PORT), '127.0.0.1');
             socket.once('connect', () => { socket.destroy(); resolve(true); });
             socket.once('error', () => resolve(false));
         });
@@ -62,6 +69,12 @@ ws.onopen = async () => {
         await wait(`document.querySelector('a[href="prototype"]')`);
         await evaluate(`document.querySelector('a[href="prototype"]').click()`);
         await wait(`document.querySelector('input[aria-label="Логин"]')`);
+        if (process.env.TEST_TLS_PIN) {
+            stage = 'select pinned TLS';
+            await fill('TLS SHA-256', process.env.TEST_TLS_PIN);
+            await click('Выбрать тестовый TLS');
+            await wait(`document.querySelector('[role=status]')?.textContent.includes('Выбран тестовый TLS')`);
+        }
         stage = 'registration';
         await fill('Логин', 'testworker');
         await fill('Email', 'testworker@example.test');
@@ -81,11 +94,7 @@ ws.onopen = async () => {
         await wait(`document.querySelector('input[type="file"]')`);
         stage = 'file import';
         await fillSelector('#prototype-tags', 'old');
-        const doc = await call('DOM.getDocument', { depth: -1 });
-        const input = await call('DOM.querySelector', { nodeId: doc.result.root.nodeId, selector: 'input[type="file"]' });
-        const upload = await call('DOM.setFileInputFiles', { nodeId: input.result.nodeId, files: [process.env.TEST_IMAGE] });
-        if (upload.error)
-            throw new Error('File injection failed');
+        await uploadFile(process.env.TEST_IMAGE);
         await wait(`document.querySelector('[role=status]')?.textContent.includes('файл сохранён локально')`);
         await wait(`document.querySelector('.meme img')`);
         await click('Синхронизировать');
@@ -101,10 +110,11 @@ ws.onopen = async () => {
         stage = 'reconnect and sync';
         await new Promise(resolve => setTimeout(resolve, 1000));
         restartedServer = spawn(process.env.TEST_SERVER_EXE,
-            ['--insecure-disposable-test-only', '--root', process.env.TEST_SERVER_ROOT],
+            [process.env.TEST_SERVER_MODE, '--root', process.env.TEST_SERVER_ROOT],
             { windowsHide: true, stdio: 'ignore' });
         await waitForServer();
-        const concurrent = spawnSync(process.env.TEST_VERIFY_EXE, ['--change-ui'], { encoding: 'utf8', windowsHide: true });
+        const verifyArgs = mode => process.env.TEST_TLS_PIN ? [`--tls-${mode}`, process.env.TEST_TLS_PIN] : [`--${mode}`];
+        const concurrent = spawnSync(process.env.TEST_VERIFY_EXE, verifyArgs('change-ui'), { encoding: 'utf8', windowsHide: true });
         if (concurrent.status !== 0)
             throw new Error('Concurrent server change failed');
         stage = 'conflict choice';
@@ -113,10 +123,35 @@ ws.onopen = async () => {
         await wait(`document.querySelector('[role=status]')?.textContent.includes('Выбор сохранён локально')`);
         await click('Синхронизировать');
         await wait(`document.querySelector('[role=status]')?.textContent.includes('Тестовая синхронизация завершена')`);
-        const verification = spawnSync(process.env.TEST_VERIFY_EXE, ['--verify-ui'], { encoding: 'utf8', windowsHide: true });
+        const verification = spawnSync(process.env.TEST_VERIFY_EXE, verifyArgs('verify-ui'), { encoding: 'utf8', windowsHide: true });
         if (verification.status !== 0)
             throw new Error('Server did not retain the offline UI edit and media');
-        console.log('PASS: isolated Windows UI registration, import, offline edit, conflict choice and reconnect sync');
+        stage = 'GIF and video';
+        await uploadFile(process.env.TEST_GIF);
+        await wait(`[...document.querySelectorAll('.meme')].some(x=>x.textContent.includes('synthetic-animation.gif') && x.querySelector('img')?.naturalWidth>0)`);
+        await uploadFile(process.env.TEST_VIDEO);
+        await wait(`[...document.querySelectorAll('.meme')].some(x=>x.textContent.includes('synthetic-video.mp4') && x.querySelector('video')?.readyState>=2)`);
+        const played = await evaluate(`(async()=>{let v=[...document.querySelectorAll('.meme')].find(x=>x.textContent.includes('synthetic-video.mp4')).querySelector('video');v.muted=true;await v.play();await new Promise(r=>setTimeout(r,500));let ok=v.currentTime>0;v.pause();return ok})()`);
+        if (!played)
+            throw new Error('Video did not play');
+        await click('Синхронизировать');
+        await wait(`document.querySelector('[role=status]')?.textContent.includes('Тестовая синхронизация завершена')`);
+        const mediaVerification = spawnSync(process.env.TEST_VERIFY_EXE, verifyArgs('verify-media-ui'), { encoding: 'utf8', windowsHide: true });
+        if (mediaVerification.status !== 0)
+            throw new Error('GIF or video was not uploaded');
+        stage = 'offline GIF and video';
+        restartedServer.kill();
+        await click('Изменить теги');
+        await wait(`document.querySelector('input[aria-label="Новые теги"]')`);
+        await fill('Новые теги', 'offline-again');
+        await click('Сохранить');
+        await wait(`document.querySelector('[role=status]')?.textContent.includes('Теги сохранены локально')`);
+        await wait(`[...document.querySelectorAll('.meme')].some(x=>x.textContent.includes('synthetic-animation.gif') && x.querySelector('img')?.naturalWidth>0)`);
+        await wait(`[...document.querySelectorAll('.meme')].some(x=>x.textContent.includes('synthetic-video.mp4') && x.querySelector('video')?.readyState>=2)`);
+        const offlinePlayed = await evaluate(`(async()=>{let v=[...document.querySelectorAll('.meme')].find(x=>x.textContent.includes('synthetic-video.mp4')).querySelector('video');v.muted=true;await v.play();await new Promise(r=>setTimeout(r,500));let ok=v.currentTime>0;v.pause();return ok})()`);
+        if (!offlinePlayed)
+            throw new Error('Offline video did not play');
+        console.log('PASS: Windows UI offline conflict, reconnect sync, GIF decode and online/offline MP4 playback');
     }
     catch (error) {
         console.error(`FAIL: ${stage}: ${error.message}`);

@@ -12,13 +12,17 @@
 
 <PageTitle>Небезопасный тест офлайн</PageTitle>
 <h1>Небезопасный тест офлайн</h1>
-<p><strong>Только одноразовые тестовые аккаунты и файлы.</strong> Соединение без TLS,
-    токены и почта не защищены от локальных процессов. Это не приватная библиотека.
-    Нужен отдельный тестовый сервер на 127.0.0.1:35544; подключение Android через adb reverse не проверено.</p>
+<p><strong>Только одноразовые тестовые аккаунты и файлы.</strong> Это не приватная
+    библиотека: тестовая почта и данные не защищены от локальных процессов.
+    Android и работа с реальными данными не проверены.</p>
 
 @if (replica is null)
 {
     <h2>Тестовая учётная запись</h2>
+    <p>@(selectedPin is null ? "Транспорт: HTTP без шифрования, порт 35544." : "Транспорт: HTTPS с введённым отпечатком, порт 35545; только тест.")</p>
+    <input aria-label="TLS SHA-256" placeholder="SHA-256 из окна тестового сервера" @bind="tlsPin" />
+    <button @onclick="UseTls" disabled="@busy">Выбрать тестовый TLS</button>
+    <button @onclick="UseHttp" disabled="@busy">Выбрать небезопасный HTTP</button>
     <input aria-label="Логин" placeholder="Логин" @bind="username" />
     <input aria-label="Email" placeholder="test@example.test" @bind="email" />
     <input aria-label="Пароль" type="password" placeholder="Тестовый пароль" @bind="password" />
@@ -94,6 +98,8 @@ else
     private string? token;
     private string? mediaDirectory;
     private string username = "", email = "", password = "", userId = "", code = "";
+    private string tlsPin = "";
+    private string? selectedPin;
     private string status = "Сначала запустите отдельный тестовый сервер.";
     private string newTags = "", search = "", editTags = "";
     private Guid? editing;
@@ -105,6 +111,11 @@ else
 
     protected override void OnInitialized()
     {
+        SetHttp();
+    }
+
+    private void SetHttp()
+    {
         var services = new ServiceCollection();
         services.AddLogging();
         var fusion = services.AddFusion();
@@ -112,6 +123,7 @@ else
         fusion.AddClient<ILocalLibraryApi>();
         client = services.BuildServiceProvider();
         api = client.GetRequiredService<ILocalLibraryApi>();
+        selectedPin = null;
     }
 
     private static string[] Tags(string value) => value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -123,7 +135,7 @@ else
             ? isolated : FileSystem.AppDataDirectory;
         return Path.Combine(parent, "memeapp-disposable-prototype", key);
     }
-    private static string Owner(string id) => "127.0.0.1:35544/" + id;
+    private string Owner(string id) => selectedPin is null ? "127.0.0.1:35544/" + id : "127.0.0.1:35545:" + selectedPin + "/" + id;
     private static string SessionKey(string account) => "memeapp-test-session-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(account)));
     private static bool IsIsolatedTest => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MEMEAPP_TEST_ISOLATED_ROOT"));
 
@@ -143,6 +155,24 @@ else
     {
         try { status = await api!.Register(username, email, password, ct) ? "Тестовая регистрация создана; проверьте mailbox." : "Регистрация отклонена."; }
         finally { password = ""; }
+    });
+    private Task UseTls() => Run(async ct =>
+    {
+        var pin = Convert.FromHexString(tlsPin.Trim());
+        var replacement = PinnedFusionClient.Create(new Uri("https://127.0.0.1:35545/"), pin);
+        var old = client;
+        client = replacement;
+        api = replacement.GetRequiredService<ILocalLibraryApi>();
+        selectedPin = Convert.ToHexString(pin);
+        if (old is not null) await old.DisposeAsync();
+        status = "Выбран тестовый TLS; сверяйте отпечаток с сервером по доверенному каналу.";
+    });
+    private Task UseHttp() => Run(async ct =>
+    {
+        var old = client;
+        SetHttp();
+        if (old is not null) await old.DisposeAsync();
+        status = "Выбран небезопасный тестовый HTTP.";
     });
     private Task Confirm() => Run(async ct => { status = await api!.Confirm(userId, code, ct) ? "Почта подтверждена." : "Подтверждение отклонено."; code = ""; });
     private Task Resend() => Run(async ct => { await api!.ResendConfirmation(email, ct); status = "Если аккаунт существует, сообщение отправлено."; });
@@ -174,6 +204,7 @@ else
             if (!IsIsolatedTest)
             {
                 Preferences.Default.Set("memeapp-test-last-account", account);
+                Preferences.Default.Set("memeapp-test-last-tls-pin", selectedPin ?? "");
                 try { await SecureStorage.Default.SetAsync(SessionKey(account), signedIn); }
                 catch (Exception) { token = signedIn; } // Current session works; offline restart may require login.
             }
@@ -193,6 +224,24 @@ else
     {
         var account = IsIsolatedTest ? "" : Preferences.Default.Get("memeapp-test-last-account", "");
         if (string.IsNullOrWhiteSpace(account)) { status = "Сначала выполните вход и полную загрузку."; return; }
+        var savedPin = Preferences.Default.Get("memeapp-test-last-tls-pin", "");
+        if (!string.IsNullOrWhiteSpace(savedPin))
+        {
+            var old = client;
+            client = PinnedFusionClient.Create(new Uri("https://127.0.0.1:35545/"), Convert.FromHexString(savedPin));
+            api = client.GetRequiredService<ILocalLibraryApi>();
+            selectedPin = savedPin;
+            if (old is not null) await old.DisposeAsync();
+        }
+        else if (selectedPin is not null)
+        {
+            var old = client;
+            SetHttp();
+            if (old is not null) await old.DisposeAsync();
+        }
+        var expectedPrefix = selectedPin is null ? "127.0.0.1:35544/" : "127.0.0.1:35545:" + selectedPin + "/";
+        if (!account.StartsWith(expectedPrefix, StringComparison.Ordinal))
+            throw new InvalidDataException("Saved account transport does not match.");
         var root = Root(account);
         var path = Path.Combine(root, "replica.sqlite");
         if (!File.Exists(path)) { status = "Локальная библиотека отсутствует; войдите заново."; return; }
