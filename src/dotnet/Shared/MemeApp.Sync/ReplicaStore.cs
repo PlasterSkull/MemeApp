@@ -71,10 +71,21 @@ public sealed class ReplicaStore : IDisposable
                     CREATE TABLE IF NOT EXISTS ReplicaObservedMediaV2 (
                         ItemId TEXT NOT NULL, Revision INTEGER NOT NULL, MediaJson TEXT NOT NULL,
                         PRIMARY KEY (ItemId, Revision));
+                    CREATE TABLE IF NOT EXISTS ReplicaDeleteDecisionsV2 (
+                        DecisionId TEXT PRIMARY KEY NOT NULL, ConflictOperationId TEXT NOT NULL,
+                        ResolutionOperationId TEXT NOT NULL UNIQUE, ItemId TEXT NOT NULL,
+                        Payload TEXT NOT NULL);
+                    CREATE TABLE IF NOT EXISTS ReplicaDeleteDecisionSupersessionsV2 (
+                        PreviousDecisionId TEXT PRIMARY KEY NOT NULL, NewDecisionId TEXT NOT NULL UNIQUE,
+                        FOREIGN KEY (PreviousDecisionId) REFERENCES ReplicaDeleteDecisionsV2(DecisionId),
+                        FOREIGN KEY (NewDecisionId) REFERENCES ReplicaDeleteDecisionsV2(DecisionId));
                     """;
                 schema.ExecuteNonQuery();
             }
             using var tx = _db.BeginTransaction();
+            // Replace the former one-decision-ever constraint with a durable
+            // supersession chain. Existing decision rows are never changed.
+            Execute(tx, "DROP INDEX IF EXISTS IX_ReplicaDeleteDecisionsV2_Conflict");
             using var query = Command(tx, "SELECT Id FROM ReplicaOwner LIMIT 1");
             var existing = (string?)query.ExecuteScalar();
             if (existing is null)
@@ -310,13 +321,148 @@ public sealed class ReplicaStore : IDisposable
     public ReplicaObservedRemoteV2? ObservedRemoteV2(Guid itemId) => Locked(() =>
     {
         using var tx = _db.BeginTransaction();
-        using var command = Command(tx, "SELECT Revision, Deleted, Tags FROM ReplicaObservedRemoteV2 WHERE ItemId = $id", ("$id", Id(itemId)));
+        using var command = Command(tx, """
+            SELECT o.Revision, o.Deleted, o.Tags, m.MediaJson
+            FROM ReplicaObservedRemoteV2 o LEFT JOIN ReplicaObservedMediaV2 m
+              ON m.ItemId = o.ItemId AND m.Revision = o.Revision WHERE o.ItemId = $id
+            """, ("$id", Id(itemId)));
         using var reader = command.ExecuteReader();
         var result = reader.Read() ? new ReplicaObservedRemoteV2(itemId, reader.GetInt64(0), reader.GetInt64(1) != 0,
-            reader.IsDBNull(2) ? null : Decode(reader.GetString(2))) : null;
+            reader.IsDBNull(2) ? null : Decode(reader.GetString(2)), !reader.IsDBNull(3),
+            reader.IsDBNull(3) ? null : JsonSerializer.Deserialize<ReplicaMedia>(reader.GetString(3))) : null;
         reader.Close();
         tx.Commit();
         return result;
+    });
+
+    // Staging is a local CAS, not an application of the decision. Replaying a
+    // persisted ID returns its original success even if state has since changed.
+    public bool TryStageDeleteDecisionV2(ReplicaDeleteDecisionV2 decision) => Locked(() =>
+    {
+        ArgumentNullException.ThrowIfNull(decision);
+        if (decision.DecisionId == Guid.Empty || decision.ConflictOperationId == Guid.Empty ||
+            decision.ResolutionOperationId == Guid.Empty || decision.ItemId == Guid.Empty ||
+            decision.DecisionId == decision.ResolutionOperationId ||
+            decision.Choice is not ("keep" or "delete-latest") || decision.RemoteRevision < 1 ||
+            decision.RemoteDeleted || decision.RemoteTags is null || decision.LocalTags is null ||
+            (decision.RemoteMedia is not null && decision.RemoteMedia.ItemId != decision.ItemId))
+            throw new ArgumentException("Invalid or unsupported deletion decision.", nameof(decision));
+        // Validate limits without normalizing the exact observed arrays.
+        _ = Encode(decision.LocalTags);
+        _ = Encode(decision.RemoteTags);
+        var payload = JsonSerializer.Serialize(decision);
+        var frozen = JsonSerializer.Deserialize<ReplicaDeleteDecisionV2>(payload)!;
+        if (frozen.LocalTags is null || frozen.RemoteTags is null)
+            throw new ArgumentException("Invalid decision tags.", nameof(decision));
+        _ = Encode(frozen.LocalTags);
+        _ = Encode(frozen.RemoteTags);
+        using var tx = _db.BeginTransaction();
+        using (var prior = Command(tx, "SELECT Payload FROM ReplicaDeleteDecisionsV2 WHERE DecisionId = $id", ("$id", Id(frozen.DecisionId))))
+        {
+            var old = (string?)prior.ExecuteScalar();
+            if (old is not null)
+            {
+                if (old != payload) throw new InvalidOperationException("Decision id was already used with different content.");
+                tx.Commit();
+                return true;
+            }
+        }
+        using (var conflict = Command(tx, """
+            SELECT 1 FROM ReplicaDeletesV2 d
+            JOIN ReplicaDeleteHistoryV2 h ON h.OperationId = d.OperationId
+            JOIN ReplicaObservedRemoteV2 o ON o.ItemId = d.ItemId
+            WHERE d.OperationId = $op AND d.ItemId = $item AND d.Status = 'conflict'
+              AND h.ItemId = d.ItemId AND h.BaseRevision = d.BaseRevision AND h.Status = d.Status
+              AND h.ResultRevision = d.ResultRevision AND h.ResultDeleted = d.ResultDeleted AND h.ResultTags = d.ResultTags
+              AND d.ResultRevision <= o.Revision
+              AND (d.ResultRevision < o.Revision OR d.ResultDeleted = o.Deleted)
+            """, ("$op", Id(frozen.ConflictOperationId)), ("$item", Id(frozen.ItemId))))
+            if (conflict.ExecuteScalar() is null) return false;
+        using (var tags = Command(tx, """
+            SELECT d.ResultTags, o.Tags FROM ReplicaDeletesV2 d JOIN ReplicaObservedRemoteV2 o ON o.ItemId = d.ItemId
+            WHERE d.OperationId = $op AND d.ResultRevision = o.Revision AND d.ResultDeleted = 0
+            """, ("$op", Id(frozen.ConflictOperationId))))
+        using (var reader = tags.ExecuteReader())
+            if (reader.Read() && (reader.IsDBNull(1) || !Equal(Decode(reader.GetString(0)), Decode(reader.GetString(1)))))
+                return false;
+        var item = Find(tx, frozen.ItemId);
+        if (item is null || item.HasConflict || Pending(tx, frozen.ItemId) is not null ||
+            Tombstone(tx, frozen.ItemId) is not null ||
+            !item.DesiredTags.SequenceEqual(frozen.LocalTags, StringComparer.Ordinal))
+            return false;
+        using (var conflicts = Command(tx, "SELECT 1 FROM ReplicaConflicts WHERE ItemId = $item AND Resolved = 0 LIMIT 1", ("$item", Id(frozen.ItemId))))
+            if (conflicts.ExecuteScalar() is not null) return false;
+        using (var remote = Command(tx, """
+            SELECT o.Revision, o.Deleted, o.Tags, m.MediaJson FROM ReplicaObservedRemoteV2 o
+            LEFT JOIN ReplicaObservedMediaV2 m ON m.ItemId = o.ItemId AND m.Revision = o.Revision
+            WHERE o.ItemId = $item
+            """, ("$item", Id(frozen.ItemId))))
+        using (var reader = remote.ExecuteReader())
+        {
+            if (!reader.Read() || reader.GetInt64(0) != frozen.RemoteRevision || reader.GetInt64(1) != 0 ||
+                reader.IsDBNull(2) || reader.IsDBNull(3) ||
+                !Decode(reader.GetString(2)).SequenceEqual(frozen.RemoteTags!, StringComparer.Ordinal) ||
+                reader.GetString(3) != JsonSerializer.Serialize(frozen.RemoteMedia))
+                return false;
+        }
+        ReplicaDeleteDecisionV2? previous = null;
+        using (var other = Command(tx, """
+            SELECT d.Payload FROM ReplicaDeleteDecisionsV2 d
+            WHERE d.ConflictOperationId = $op AND NOT EXISTS
+                (SELECT 1 FROM ReplicaDeleteDecisionSupersessionsV2 s WHERE s.PreviousDecisionId = d.DecisionId)
+            """, ("$op", Id(frozen.ConflictOperationId))))
+        using (var reader = other.ExecuteReader())
+        {
+            if (reader.Read())
+            {
+                previous = JsonSerializer.Deserialize<ReplicaDeleteDecisionV2>(reader.GetString(0))
+                    ?? throw new InvalidDataException("Invalid staged deletion decision.");
+                if (previous.ConflictOperationId != frozen.ConflictOperationId || previous.ItemId != frozen.ItemId ||
+                    previous.LocalTags is null || previous.RemoteTags is null || previous.RemoteDeleted)
+                    throw new InvalidDataException("Invalid staged deletion decision.");
+                if (reader.Read()) throw new InvalidDataException("Multiple current deletion decisions.");
+            }
+        }
+        if (previous is not null &&
+            previous.LocalTags.SequenceEqual(frozen.LocalTags, StringComparer.Ordinal) &&
+            previous.RemoteRevision == frozen.RemoteRevision && previous.RemoteDeleted == frozen.RemoteDeleted &&
+            previous.RemoteTags is not null && previous.RemoteTags.SequenceEqual(frozen.RemoteTags!, StringComparer.Ordinal) &&
+            previous.RemoteMedia == frozen.RemoteMedia)
+            return false; // The current decision is not provably stale.
+        Execute(tx, "INSERT INTO ReplicaOperationIds (Id) VALUES ($id)", ("$id", Id(frozen.DecisionId)));
+        Execute(tx, "INSERT INTO ReplicaOperationIds (Id) VALUES ($id)", ("$id", Id(frozen.ResolutionOperationId)));
+        Execute(tx, """
+            INSERT INTO ReplicaDeleteDecisionsV2 (DecisionId, ConflictOperationId, ResolutionOperationId, ItemId, Payload)
+            VALUES ($id, $conflict, $resolution, $item, $payload)
+            """, ("$id", Id(frozen.DecisionId)), ("$conflict", Id(frozen.ConflictOperationId)),
+            ("$resolution", Id(frozen.ResolutionOperationId)), ("$item", Id(frozen.ItemId)), ("$payload", payload));
+        if (previous is not null)
+            Execute(tx, "INSERT INTO ReplicaDeleteDecisionSupersessionsV2 (PreviousDecisionId, NewDecisionId) VALUES ($old, $new)",
+                ("$old", Id(previous.DecisionId)), ("$new", Id(frozen.DecisionId)));
+        tx.Commit();
+        return true;
+    });
+
+    public ReplicaDeleteDecisionV2[] DeleteDecisionsV2() => Locked(() =>
+    {
+        using var command = _db.CreateCommand();
+        command.CommandText = "SELECT Payload FROM ReplicaDeleteDecisionsV2 ORDER BY DecisionId";
+        using var reader = command.ExecuteReader();
+        var result = new List<ReplicaDeleteDecisionV2>();
+        while (reader.Read())
+            result.Add(JsonSerializer.Deserialize<ReplicaDeleteDecisionV2>(reader.GetString(0))
+                ?? throw new InvalidDataException("Invalid staged deletion decision."));
+        return result.ToArray();
+    });
+
+    public ReplicaDeleteDecisionSupersessionV2[] DeleteDecisionSupersessionsV2() => Locked(() =>
+    {
+        using var command = _db.CreateCommand();
+        command.CommandText = "SELECT PreviousDecisionId, NewDecisionId FROM ReplicaDeleteDecisionSupersessionsV2 ORDER BY PreviousDecisionId";
+        using var reader = command.ExecuteReader();
+        var result = new List<ReplicaDeleteDecisionSupersessionV2>();
+        while (reader.Read()) result.Add(new(Guid.Parse(reader.GetString(0)), Guid.Parse(reader.GetString(1))));
+        return result.ToArray();
     });
 
     // Recording an intent does not resolve a conflict, authorize a later action, or

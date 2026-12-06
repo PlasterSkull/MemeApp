@@ -298,6 +298,119 @@ try
         catch (InvalidDataException) { }
         Check(deletes.ReadMedia(mediaObservationItem) is null, "Rejected media persisted after restart");
     }
+    var decisionPath = Path.Combine(root, "delete-decisions.sqlite");
+    var decisionItem = Guid.NewGuid();
+    ReplicaDeleteDecisionV2 stagedDecision;
+    using (var deletes = new ReplicaStore(decisionPath, "owner"))
+    {
+        await deletes.InstallSnapshotV2Async([new(decisionItem, 1, false, ["base"], null)]);
+        var op = deletes.PrepareDeleteV2(decisionItem);
+        deletes.Edit(decisionItem, ["local"]);
+        deletes.CompleteDeleteV2(new(op.OperationId, decisionItem, 1, "conflict", 2, false, ["remote"]));
+        deletes.RecordDeleteDecisionIntentV2(Guid.NewGuid(), op.OperationId, 2, "keep");
+        stagedDecision = new(Guid.NewGuid(), op.OperationId, Guid.NewGuid(), decisionItem, "keep", ["local"], 2, false, ["remote"], null);
+        Check(!deletes.TryStageDeleteDecisionV2(stagedDecision), "Unknown media accepted");
+        await deletes.InstallSnapshotV2Async([new(decisionItem, 2, false, ["remote"], null)], allowUnsyncedWork: true);
+        using (var concurrent = new ReplicaStore(decisionPath, "owner"))
+        {
+            concurrent.Edit(decisionItem, ["changed"]);
+            Check(!deletes.TryStageDeleteDecisionV2(stagedDecision), "Stale local tags accepted");
+            concurrent.Edit(decisionItem, ["local"]);
+            await concurrent.InstallSnapshotV2Async([new(decisionItem, 3, false, ["newer"], null)], allowUnsyncedWork: true);
+            Check(!deletes.TryStageDeleteDecisionV2(stagedDecision), "Stale remote revision accepted");
+        }
+        stagedDecision = stagedDecision with { RemoteRevision = 3, RemoteTags = ["newer"] };
+        Check(deletes.TryStageDeleteDecisionV2(stagedDecision), "Current decision rejected");
+        Check(deletes.TryStageDeleteDecisionV2(stagedDecision), "Decision replay rejected");
+        try { deletes.TryStageDeleteDecisionV2(stagedDecision with { Choice = "delete-latest" }); throw new Exception("Decision mismatch accepted"); }
+        catch (InvalidOperationException) { }
+        deletes.Edit(decisionItem, ["after"]);
+        await deletes.InstallSnapshotV2Async([new(decisionItem, 4, true, null, null)], allowUnsyncedWork: true);
+        Check(deletes.TryStageDeleteDecisionV2(stagedDecision), "Persisted replay changed after later state");
+        Check(!deletes.TryStageDeleteDecisionV2(stagedDecision with { DecisionId = Guid.NewGuid(), ResolutionOperationId = Guid.NewGuid() }),
+            "Tombstone decision accepted");
+        Check(deletes.Read(decisionItem)!.DesiredTags.SequenceEqual(["after"]) && deletes.PendingDeletesV2().Length == 0,
+            "Staging applied a decision");
+    }
+    using (var deletes = new ReplicaStore(decisionPath, "owner"))
+    {
+        Check(deletes.DeleteDecisionsV2().Single().DecisionId == stagedDecision.DecisionId &&
+            deletes.TryStageDeleteDecisionV2(stagedDecision), "Staged decision lost after restart");
+        try { deletes.TryStageDeleteDecisionV2(stagedDecision with { RemoteTags = ["different"] }); throw new Exception("Restart mismatch accepted"); }
+        catch (InvalidOperationException) { }
+    }
+    // Legacy lightweight intents cannot be promoted to full CAS payloads.
+    var decisionMigrationPath = Path.Combine(root, "delete-decision-migration.sqlite");
+    using (var deletes = new ReplicaStore(decisionMigrationPath, "owner"))
+    {
+        var id = Guid.NewGuid();
+        await deletes.InstallSnapshotV2Async([new(id, 1, false, ["base"], null)]);
+        var op = deletes.PrepareDeleteV2(id);
+        deletes.CompleteDeleteV2(new(op.OperationId, id, 1, "conflict", 2, false, ["remote"]));
+        deletes.RecordDeleteDecisionIntentV2(Guid.NewGuid(), op.OperationId, 2, "keep");
+    }
+    using (var db = new SqliteConnection($"Data Source={decisionMigrationPath};Pooling=False"))
+    {
+        db.Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "DROP TABLE ReplicaDeleteDecisionsV2";
+        cmd.ExecuteNonQuery();
+    }
+    using (var deletes = new ReplicaStore(decisionMigrationPath, "owner"))
+        Check(deletes.DeleteDecisionIntentsV2().Length == 1 && deletes.DeleteDecisionsV2().Length == 0,
+            "Legacy intent was incorrectly promoted to a full decision");
+    using (var deletes = new ReplicaStore(decisionMigrationPath, "owner"))
+    {
+        var oldConflict = deletes.DeleteResultsV2().Single();
+        await deletes.InstallSnapshotV2Async([new(oldConflict.ItemId, 2, false, ["remote"], null)], allowUnsyncedWork: true);
+        var deleteLatest = new ReplicaDeleteDecisionV2(Guid.NewGuid(), oldConflict.OperationId, Guid.NewGuid(),
+            oldConflict.ItemId, "delete-latest", ["base"], 2, false, ["remote"], null);
+        Check(deletes.TryStageDeleteDecisionV2(deleteLatest), "Delete-latest intent rejected");
+        Check(!deletes.TryStageDeleteDecisionV2(deleteLatest with { DecisionId = Guid.NewGuid(), ResolutionOperationId = Guid.NewGuid(), Choice = "keep" }),
+            "Competing decision accepted");
+        Check(deletes.PendingDeletesV2().Length == 0 && deletes.TombstoneRevisionV2(oldConflict.ItemId) is null,
+            "Delete-latest staging sent or applied deletion");
+    }
+    var supersedePath = Path.Combine(root, "delete-supersede.sqlite");
+    var supersedeItem = Guid.NewGuid();
+    ReplicaDeleteDecisionV2 earlierDecision;
+    ReplicaDeleteDecisionV2 laterDecision;
+    using (var deletes = new ReplicaStore(supersedePath, "owner"))
+    {
+        await deletes.InstallSnapshotV2Async([new(supersedeItem, 1, false, ["base"], null)]);
+        var op = deletes.PrepareDeleteV2(supersedeItem);
+        deletes.Edit(supersedeItem, ["Local"]);
+        // The scan and later conflict represent the same tag set with different casing.
+        await deletes.InstallSnapshotV2Async([new(supersedeItem, 2, false, ["REMOTE"], null)], allowUnsyncedWork: true);
+        deletes.CompleteDeleteV2(new(op.OperationId, supersedeItem, 1, "conflict", 2, false, ["remote"]));
+        earlierDecision = new(Guid.NewGuid(), op.OperationId, Guid.NewGuid(), supersedeItem,
+            "keep", ["Local"], 2, false, ["REMOTE"], null);
+        Check(deletes.TryStageDeleteDecisionV2(earlierDecision), "Case-only equivalent conflict tags rejected");
+        laterDecision = earlierDecision with { DecisionId = Guid.NewGuid(), ResolutionOperationId = Guid.NewGuid(), Choice = "delete-latest" };
+        Check(!deletes.TryStageDeleteDecisionV2(laterDecision), "Current decision superseded without stale state");
+        using (var concurrent = new ReplicaStore(supersedePath, "owner"))
+            concurrent.Edit(supersedeItem, ["local"]);
+        Check(!deletes.TryStageDeleteDecisionV2(laterDecision), "Stale proposed local tags accepted");
+        laterDecision = laterDecision with { LocalTags = ["local"] };
+        Check(deletes.TryStageDeleteDecisionV2(laterDecision), "Stale decision not superseded after case-only local edit");
+        Check(deletes.TryStageDeleteDecisionV2(earlierDecision), "Superseded ID replay rejected");
+        try { deletes.TryStageDeleteDecisionV2(earlierDecision with { Choice = "delete-latest" }); throw new Exception("Superseded ID mismatch accepted"); }
+        catch (InvalidOperationException) { }
+        Check(deletes.DeleteDecisionSupersessionsV2().Single() == new ReplicaDeleteDecisionSupersessionV2(earlierDecision.DecisionId, laterDecision.DecisionId),
+            "Supersession link missing");
+    }
+    using (var deletes = new ReplicaStore(supersedePath, "owner"))
+    {
+        Check(deletes.DeleteDecisionsV2().Length == 2 && deletes.TryStageDeleteDecisionV2(earlierDecision) &&
+            deletes.TryStageDeleteDecisionV2(laterDecision) && deletes.DeleteDecisionSupersessionsV2().Length == 1,
+            "Supersession history lost on restart");
+        await deletes.InstallSnapshotV2Async([new(supersedeItem, 3, false, ["newer"], null)], allowUnsyncedWork: true);
+        var next = laterDecision with { DecisionId = Guid.NewGuid(), ResolutionOperationId = Guid.NewGuid(), RemoteRevision = 3, RemoteTags = ["newer"] };
+        Check(deletes.TryStageDeleteDecisionV2(next) && deletes.DeleteDecisionSupersessionsV2().Length == 2,
+            "Remote change did not allow a new decision");
+        Check(deletes.PendingDeletesV2().Length == 0 && deletes.TombstoneRevisionV2(supersedeItem) is null,
+            "Supersession applied deletion");
+    }
     // A later snapshot may arrive before the immutable response to an earlier
     // delete. Record the older live conflict without replacing the tombstone.
     var delayedPath = Path.Combine(root, "delete-delayed.sqlite");
