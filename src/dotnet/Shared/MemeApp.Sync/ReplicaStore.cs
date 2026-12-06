@@ -86,6 +86,13 @@ public sealed class ReplicaStore : IDisposable
         return command.ExecuteScalar() is long value && value == 1;
     });
     public ReplicaMedia? ReadMedia(Guid itemId) => Locked(() => ReadMediaCore(itemId));
+    public bool HasImportReceipt(Guid importId) => Locked(() =>
+    {
+        using var command = _db.CreateCommand();
+        command.CommandText = "SELECT 1 FROM ReplicaImportReceipts WHERE ImportId = $import";
+        command.Parameters.AddWithValue("$import", Id(importId));
+        return command.ExecuteScalar() is not null;
+    });
     public ReplicaNewItem[] NewItems() => Locked(NewItemsCore);
     public void MarkPublished(Guid itemId, Guid createOperationId) => Locked(() => MarkPublishedCore(itemId, createOperationId));
 

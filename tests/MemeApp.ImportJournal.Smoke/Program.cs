@@ -50,6 +50,17 @@ File.WriteAllText(Path.Combine(corrupt, "intent.json"), "{");
 Assert(journal.Inspect().Count(x => x.Error != null) == 2, "orphan and corrupt intents reported");
 Assert(File.ReadAllText(Path.Combine(orphan, "user-data")) == "keep", "orphan untouched");
 
+var quotaRoot = Path.Combine(root, "quota");
+var quota = new ImportJournal(quotaRoot, 5);
+var quotaFirst = await quota.Begin(new ImportIntent("file", "first", new()));
+await quota.Stage(quotaFirst, new MemoryStream([1, 2, 3]), 10);
+var quotaSecond = await quota.Begin(new ImportIntent("file", "second", new()));
+try { await new ImportJournal(quotaRoot, 5).Stage(quotaSecond, new MemoryStream([4, 5, 6]), 10); throw new Exception("Expected aggregate quota rejection"); }
+catch (ImportJournalQuotaExceededException) { }
+var quotaEntries = new ImportJournal(quotaRoot, 5).Inspect();
+Assert(quotaEntries.Count == 2 && quotaEntries.Count(x => x.IsStaged) == 1, "quota retains complete and incomplete entries across restart");
+Assert(new FileInfo(Path.Combine(quotaRoot, quotaSecond.ToString("N"), "content.stage")).Length == 2, "aggregate quota accounts for prior copies");
+
 var integrationRoot = Path.Combine(root, "integration");
 Directory.CreateDirectory(integrationRoot);
 var replicaPath = Path.Combine(integrationRoot, "replica.sqlite");
@@ -88,6 +99,7 @@ using (var replica = new ReplicaStore(replicaPath, "test-account"))
     var journal2 = new ImportJournal(journalPath);
     var media = new MediaStore(mediaPath);
     var imports = new JournaledImport(journal2, replica, media, 4);
+    Assert(replica.HasImportReceipt(completeId) && !replica.HasImportReceipt(importId), "receipt status survives restart");
     Assert(await imports.Recover(completeId) == itemId, "restart replay preserves item ID");
     Assert(replica.List().Length == 1 && replica.Read(itemId)!.DesiredTags.SequenceEqual(["changed"]),
         "duplicate replay leaves user edits intact");

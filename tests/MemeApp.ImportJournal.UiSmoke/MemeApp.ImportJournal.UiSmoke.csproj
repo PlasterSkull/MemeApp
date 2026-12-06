@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../src/dotnet/Shared/MemeApp.Sync/MemeApp.Sync.csproj" />
+    <Content Include="../../src/dotnet/Apps/MemeApp.Apps.Mobile/Components/Pages/ImportJournalStatus.razor" Link="ImportJournalStatus.razor" />
+  </ItemGroup>
+</Project>

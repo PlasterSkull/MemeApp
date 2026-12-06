@@ -184,9 +184,10 @@ ws.onopen = async () => {
             await fill('Пароль', 'Pass123456!x');
             await click('Вход по логину или email');
             await wait(`document.querySelector('input[type="file"]')`);
+            await wait(`[...document.querySelectorAll('.journal-entry')].some(x=>x.textContent.includes('synthetic.png') && x.textContent.includes('импортирован (подтверждено локальной квитанцией)') && !x.querySelector('button'))`);
             await wait(`[...document.querySelectorAll('.journal-entry')].some(x=>x.textContent.includes('partial-test.png') && x.textContent.includes('неполная') && !x.querySelector('button'))`);
-            await wait(`[...document.querySelectorAll('.journal-entry')].some(x=>x.textContent.includes('recovery-test.png') && x.textContent.includes('полная копия'))`);
-            for (let i = 0; i < 2; i++) {
+            await wait(`[...document.querySelectorAll('.journal-entry')].some(x=>x.textContent.includes('recovery-test.png') && x.textContent.includes('полная копия') && x.querySelector('button') && !x.querySelector('button').disabled)`);
+            {
                 const mediaRoot = path.join(prototypeRoot, accounts[0].name, 'media');
                 const before = fs.readdirSync(mediaRoot).filter(x => x.startsWith('.incoming-')).length;
                 await evaluate(`(()=>{let e=[...document.querySelectorAll('.journal-entry')].find(x=>x.textContent.includes('recovery-test.png'));e.querySelector('button').click()})()`);
@@ -195,8 +196,27 @@ ws.onopen = async () => {
                 if (fs.readdirSync(mediaRoot).filter(x => x.startsWith('.incoming-')).length <= before)
                     throw new Error('Recovery did not run');
                 await wait(`[...document.querySelectorAll('.meme')].filter(x=>x.textContent.includes('recovery-test.png')).length === 1`);
-                await wait(`document.querySelector('[role=status]')?.textContent.includes('Запись импорта восстановлена') && ![...document.querySelectorAll('.journal-entry')].find(x=>x.textContent.includes('recovery-test.png')).querySelector('button').disabled`);
+                await wait(`document.querySelector('[role=status]')?.textContent.includes('Запись импорта восстановлена') && [...document.querySelectorAll('.journal-entry')].some(x=>x.textContent.includes('recovery-test.png') && x.textContent.includes('импортирован (подтверждено локальной квитанцией)') && !x.querySelector('button'))`);
             }
+            // Completed entries deliberately no longer expose a replay button. Reopen
+            // the same replica and verify receipt-backed status and no duplicate item.
+            await click('Закрыть библиотеку');
+            await wait(`document.querySelector('input[aria-label="Логин"]')`);
+            await fill('Пароль', 'Pass123456!x');
+            await click('Вход по логину или email');
+            await wait(`document.querySelector('input[type="file"]')`);
+            await wait(`[...document.querySelectorAll('.journal-entry')].some(x=>x.textContent.includes('recovery-test.png') && x.textContent.includes('импортирован (подтверждено локальной квитанцией)') && !x.querySelector('button'))`);
+            await wait(`[...document.querySelectorAll('.meme')].filter(x=>x.textContent.includes('recovery-test.png')).length === 1`);
+            await wait(`[...document.querySelectorAll('.journal-entry')].some(x=>x.textContent.includes('partial-test.png') && x.textContent.includes('неполная') && !x.querySelector('button'))`);
+            const { DatabaseSync } = require('node:sqlite');
+            const db = new DatabaseSync(path.join(prototypeRoot, accounts[0].name, 'replica.sqlite'), { readOnly: true });
+            try {
+                const uuid = s => `${s.slice(0, 8)}-${s.slice(8, 12)}-${s.slice(12, 16)}-${s.slice(16, 20)}-${s.slice(20)}`;
+                const itemId = JSON.parse(fs.readFileSync(path.join(journalRoot, stagedId, 'intent.json'), 'utf8')).Metadata.itemId;
+                if (db.prepare('SELECT count(*) AS n FROM ReplicaImportReceipts WHERE ImportId = ? AND ItemId = ?').get(uuid(stagedId), uuid(itemId)).n !== 1 ||
+                    db.prepare('SELECT count(*) AS n FROM ReplicaItems WHERE Id = ?').get(uuid(itemId)).n !== 1)
+                    throw new Error('Recovery receipt or item missing or duplicated');
+            } finally { db.close(); }
             if (!fs.readFileSync(path.join(journalRoot, partialId, 'content.stage')).equals(Buffer.from([1, 2])) ||
                 !fs.readFileSync(path.join(journalRoot, stagedId, 'content.stage')).equals(fs.readFileSync(process.env.TEST_IMAGE)))
                 throw new Error('Journal artifacts changed');
