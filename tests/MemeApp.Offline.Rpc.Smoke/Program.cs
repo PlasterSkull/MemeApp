@@ -1,0 +1,152 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using ActualLab.Fusion;
+using ActualLab.Fusion.Server;
+using ActualLab.Rpc;
+using ActualLab.Rpc.Server;
+using MemeApp.Accounts;
+using MemeApp.Library.Server;
+using MemeApp.Local.Contracts;
+using MemeApp.Local.Services;
+using MemeApp.Sync;
+using MemeApp.Sync.Client;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+
+static void Check(bool value, string message)
+{
+    if (!value)
+        throw new Exception(message);
+}
+
+var directory = Path.Combine(Path.GetTempPath(), $"memeapp-disconnect-{Guid.NewGuid():N}");
+Directory.CreateDirectory(directory);
+try
+{
+    var mailbox = new Mailbox();
+    var protection = new EphemeralDataProtectionProvider();
+    var localPath = Path.Combine(directory, "replica.sqlite");
+    var localMedia = Path.Combine(directory, "client-media");
+    var secondPath = Path.Combine(directory, "replica-b.sqlite");
+    var secondMedia = Path.Combine(directory, "client-b-media");
+    var item = Guid.NewGuid();
+    var rename = Guid.NewGuid();
+    var addedOffline = Guid.NewGuid();
+    var bytes = RandomNumberGenerator.GetBytes(200_000);
+    string mediaId;
+    const string password = "Pass123456!x";
+    await using (var host = await Harness.Start(directory, mailbox, protection))
+    await using (var client = Harness.Client(host.Urls.Single()))
+    {
+        var api = client.GetRequiredService<ILocalLibraryApi>();
+        Check(await api.Register("alice", "alice@example.test", password), "Registration failed");
+        Check(await api.Confirm(mailbox.UserId!, mailbox.Token!), "Confirmation failed");
+        var token = await api.Login("alice", password) ?? throw new Exception("Login failed");
+        var upload = Guid.NewGuid();
+        mediaId = await new MediaTransfer(api, localMedia, 1_000_000).Upload(token, upload, new MemoryStream(bytes));
+        await api.Create(token, Guid.NewGuid(), item, ["before"]);
+        await api.AttachMedia(token, Guid.NewGuid(), item, mediaId, "image/gif", "sample.gif");
+        await api.Create(token, Guid.NewGuid(), rename, ["old"]);
+        await api.AttachMedia(token, Guid.NewGuid(), rename, mediaId, "image/gif", "rename.gif");
+        using var replica = new ReplicaStore(localPath, "server/alice");
+        await new ReplicaDownload(api, replica, localMedia, 1_000_000).Pull(token);
+        Check(replica.ReadMedia(item)?.MediaId == mediaId, "Initial replica incomplete");
+        using var second = new ReplicaStore(secondPath, "server/alice");
+        await new ReplicaDownload(api, second, secondMedia, 1_000_000).Pull(token);
+    }
+
+    // The test server and both of its RPC transport and client have actually stopped here.
+    using (var replica = new ReplicaStore(localPath, "server/alice"))
+    {
+        replica.Edit(item, ["before", "offline-a"]);
+        replica.Edit(rename, ["rename-a"]);
+        await replica.CreateLocal(addedOffline, ["new-offline"], mediaId, "image/gif", "new.gif", new MediaStore(localMedia));
+        Check(replica.Read(item)!.DesiredTags.Contains("offline-a") && replica.NewItems().Length == 1, "Offline operations failed");
+    }
+    using (var second = new ReplicaStore(secondPath, "server/alice"))
+    {
+        second.Edit(item, ["before", "offline-b"]);
+        second.Edit(rename, ["rename-b"]);
+    }
+    await new MediaStore(localMedia).Verify(mediaId);
+
+    await using (var host = await Harness.Start(directory, mailbox, protection))
+    await using (var client = Harness.Client(host.Urls.Single()))
+    {
+        var api = client.GetRequiredService<ILocalLibraryApi>();
+        var token = await api.Login("alice@example.test", password) ?? throw new Exception("Login after restart failed");
+        using var replica = new ReplicaStore(localPath, "server/alice");
+        Check(await new ReplicaSynchronizer(api, replica, localMedia, 1_000_000).Synchronize(token), "Synchronization conflicted");
+        using var second = new ReplicaStore(secondPath, "server/alice");
+        var syncSecond = new ReplicaSynchronizer(api, second, secondMedia, 1_000_000);
+        Check(!await syncSecond.Synchronize(token), "Concurrent rename did not conflict");
+        var conflict = second.Conflicts().Single(x => !x.Resolved);
+        Check(conflict.Local.SequenceEqual(["rename-b"]) && conflict.Remote.SequenceEqual(["rename-a"]), "Conflict versions lost");
+        second.Resolve(conflict.OperationId, ["chosen"]);
+        Check(await syncSecond.Synchronize(token), "Conflict resolution failed");
+        var itemJson = await api.Read(token, item);
+        Check(itemJson?.Contains("offline-a") == true && itemJson.Contains("offline-b"), "Independent offline edits not merged");
+        Check((await api.Read(token, addedOffline))?.Contains("new-offline") == true, "Offline creation not uploaded");
+        Check(JsonDocument.Parse(await api.List(token)).RootElement.GetArrayLength() == 3, "Library count incorrect");
+        Check(replica.NewItems().Length == 0 && replica.ReadMedia(addedOffline)?.MediaId == mediaId, "Replica publication not recorded");
+    }
+    Console.WriteLine("PASS: real loopback server stop/restart, offline edit/add, Fusion sync and media retention");
+}
+finally
+{
+    Directory.Delete(directory, recursive: true);
+}
+
+static class Harness
+{
+    public static async Task<WebApplication> Start(string directory, Mailbox mailbox, IDataProtectionProvider protection)
+    {
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Development" });
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Logging.ClearProviders();
+        builder.Services.AddDataProtection();
+        builder.Services.AddSingleton(protection);
+        builder.Services.AddDbContext<AccountsDbContext>(o => o.UseSqlite($"Data Source={Path.Combine(directory, "accounts.sqlite")};Pooling=False"));
+        builder.Services.AddMemeAccounts();
+        builder.Services.AddSingleton<IAccountMailSender>(mailbox);
+        builder.Services.AddSingleton<LocalSessions>();
+        builder.Services.AddSingleton(_ => new LibraryStore(Path.Combine(directory, "server-library.sqlite")));
+        builder.Services.AddSingleton(_ => new ChunkedMediaStore(Path.Combine(directory, "server-media"), 1_000_000));
+        var fusion = builder.Services.AddFusion(RpcServiceMode.Server);
+        fusion.AddWebServer();
+        fusion.AddService<ILocalLibraryApi, LocalLibraryApi>(RpcServiceMode.Server);
+        var app = builder.Build();
+        await using (var scope = app.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<AccountsDbContext>().Database.EnsureCreatedAsync();
+        app.UseWebSockets();
+        app.MapRpcWebSocketServer();
+        await app.StartAsync();
+        return app;
+    }
+
+    public static ServiceProvider Client(string address)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        var fusion = services.AddFusion();
+        fusion.Rpc.AddWebSocketClient(address);
+        fusion.AddClient<ILocalLibraryApi>();
+#pragma warning disable ASP0000 // The test client is intentionally separate from the server DI container.
+        return services.BuildServiceProvider();
+#pragma warning restore ASP0000
+    }
+}
+
+sealed class Mailbox : IAccountMailSender
+{
+    public string? UserId { get; private set; }
+    public string? Token { get; private set; }
+    public Task SendConfirmation(string address, string userId, string token, CancellationToken cancellationToken)
+    {
+        UserId = userId;
+        Token = token;
+        return Task.CompletedTask;
+    }
+    public Task SendPasswordReset(string address, string userId, string token, CancellationToken cancellationToken)
+        => SendConfirmation(address, userId, token, cancellationToken);
+}

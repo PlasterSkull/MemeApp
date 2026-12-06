@@ -29,6 +29,13 @@ public sealed class ReplicaStore : IDisposable
                         OperationId TEXT PRIMARY KEY NOT NULL, ItemId TEXT NOT NULL UNIQUE,
                         BaseRevision INTEGER NOT NULL, BaseTags TEXT NOT NULL, SubmittedTags TEXT NOT NULL,
                         FOREIGN KEY (ItemId) REFERENCES ReplicaItems(Id));
+                    CREATE TABLE IF NOT EXISTS ReplicaMedia (
+                        ItemId TEXT PRIMARY KEY NOT NULL, MediaId TEXT NOT NULL, ContentType TEXT NOT NULL, Name TEXT NOT NULL,
+                        FOREIGN KEY (ItemId) REFERENCES ReplicaItems(Id));
+                    CREATE TABLE IF NOT EXISTS ReplicaNewItems (
+                        ItemId TEXT PRIMARY KEY NOT NULL, UploadId TEXT NOT NULL, CreateOperationId TEXT NOT NULL,
+                        AttachOperationId TEXT NOT NULL, InitialTags TEXT NOT NULL,
+                        FOREIGN KEY (ItemId) REFERENCES ReplicaItems(Id));
                     CREATE TABLE IF NOT EXISTS ReplicaConflicts (
                         OperationId TEXT PRIMARY KEY NOT NULL, ItemId TEXT NOT NULL, RemoteRevision INTEGER NOT NULL,
                         BaseTags TEXT NOT NULL, SubmittedTags TEXT NOT NULL, LocalTags TEXT NOT NULL, RemoteTags TEXT NOT NULL,
@@ -62,6 +69,109 @@ public sealed class ReplicaStore : IDisposable
     public void Conflict(Guid itemId, Guid operationId, long remoteRevision, string[] serverTags) => Locked(() => ConflictCore(itemId, operationId, remoteRevision, serverTags));
     public void Resolve(Guid operationId, string[] chosenTags) => Locked(() => ResolveCore(operationId, chosenTags));
     public ReplicaConflict[] Conflicts() => Locked(ConflictsCore);
+    public ReplicaItem[] List() => Locked(ListCore);
+    public ReplicaMedia? ReadMedia(Guid itemId) => Locked(() => ReadMediaCore(itemId));
+    public ReplicaNewItem[] NewItems() => Locked(NewItemsCore);
+    public void MarkPublished(Guid itemId, Guid createOperationId) => Locked(() => MarkPublishedCore(itemId, createOperationId));
+
+    // Both metadata and retry identifiers are durable before any upload begins.
+    public async Task CreateLocal(Guid itemId, string[] tags, string mediaId, string contentType, string name, MediaStore media, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(media);
+        if (itemId == Guid.Empty || contentType is not ("image/png" or "image/jpeg" or "image/gif" or "video/mp4" or "video/webm")
+            || string.IsNullOrWhiteSpace(name) || name.Length > 200)
+            throw new ArgumentException("Invalid local item.");
+        var json = Encode(tags);
+        await media.Verify(mediaId, cancellationToken);
+        Locked(() =>
+        {
+            using var tx = _db.BeginTransaction();
+            Execute(tx, "INSERT INTO ReplicaItems (Id, Revision, ServerTags, DesiredTags, Conflict) VALUES ($item, 0, '[]', $tags, 0)",
+                ("$item", Id(itemId)), ("$tags", json));
+            Execute(tx, "INSERT INTO ReplicaMedia (ItemId, MediaId, ContentType, Name) VALUES ($item, $media, $type, $name)",
+                ("$item", Id(itemId)), ("$media", mediaId), ("$type", contentType), ("$name", name));
+            Execute(tx, """
+                INSERT INTO ReplicaNewItems (ItemId, UploadId, CreateOperationId, AttachOperationId, InitialTags)
+                VALUES ($item, $upload, $create, $attach, $tags)
+                """, ("$item", Id(itemId)), ("$upload", Id(Guid.NewGuid())), ("$create", Id(Guid.NewGuid())),
+                ("$attach", Id(Guid.NewGuid())), ("$tags", json));
+            tx.Commit();
+        });
+    }
+
+    private ReplicaNewItem[] NewItemsCore()
+    {
+        using var command = _db.CreateCommand();
+        command.CommandText = """
+            SELECT n.ItemId, n.UploadId, n.CreateOperationId, n.AttachOperationId, n.InitialTags, m.MediaId, m.ContentType, m.Name
+            FROM ReplicaNewItems n JOIN ReplicaMedia m ON m.ItemId = n.ItemId ORDER BY n.ItemId
+            """;
+        using var reader = command.ExecuteReader();
+        var result = new List<ReplicaNewItem>();
+        while (reader.Read())
+        {
+            var item = Guid.Parse(reader.GetString(0));
+            result.Add(new(item, Guid.Parse(reader.GetString(1)), Guid.Parse(reader.GetString(2)), Guid.Parse(reader.GetString(3)),
+                Decode(reader.GetString(4)), new(item, reader.GetString(5), reader.GetString(6), reader.GetString(7))));
+        }
+        return result.ToArray();
+    }
+
+    private void MarkPublishedCore(Guid itemId, Guid createOperationId)
+    {
+        using var tx = _db.BeginTransaction();
+        string tags;
+        using (var query = Command(tx, "SELECT InitialTags FROM ReplicaNewItems WHERE ItemId = $item AND CreateOperationId = $operation",
+            ("$item", Id(itemId)), ("$operation", Id(createOperationId))))
+            tags = (string?)query.ExecuteScalar() ?? throw new InvalidOperationException("Unexpected publication acknowledgement.");
+        Execute(tx, "UPDATE ReplicaItems SET Revision = 1, ServerTags = $tags WHERE Id = $item AND Revision = 0",
+            ("$tags", tags), ("$item", Id(itemId)));
+        Execute(tx, "DELETE FROM ReplicaNewItems WHERE ItemId = $item", ("$item", Id(itemId)));
+        tx.Commit();
+    }
+
+    // Record a media reference only after verifying the complete local original.
+    public async Task InstallMedia(Guid itemId, string mediaId, string contentType, string name, MediaStore media, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(media);
+        if (contentType is not ("image/png" or "image/jpeg" or "image/gif" or "video/mp4" or "video/webm")
+            || string.IsNullOrWhiteSpace(name) || name.Length > 200)
+            throw new ArgumentException("Invalid media metadata.");
+        await media.Verify(mediaId, cancellationToken);
+        Locked(() =>
+        {
+            var existing = ReadMediaCore(itemId);
+            if (existing is not null && (existing.MediaId != mediaId || existing.ContentType != contentType || existing.Name != name))
+                throw new InvalidOperationException("Replacing cached media is not supported.");
+            using var tx = _db.BeginTransaction();
+            Execute(tx, """
+                INSERT OR IGNORE INTO ReplicaMedia (ItemId, MediaId, ContentType, Name)
+                VALUES ($item, $media, $type, $name)
+                """, ("$item", Id(itemId)), ("$media", mediaId), ("$type", contentType), ("$name", name));
+            tx.Commit();
+        });
+    }
+
+    private ReplicaItem[] ListCore()
+    {
+        using var command = _db.CreateCommand();
+        command.CommandText = "SELECT Id, Revision, ServerTags, DesiredTags, Conflict FROM ReplicaItems ORDER BY Id";
+        using var reader = command.ExecuteReader();
+        var result = new List<ReplicaItem>();
+        while (reader.Read())
+            result.Add(new(Guid.Parse(reader.GetString(0)), reader.GetInt64(1), Decode(reader.GetString(2)),
+                Decode(reader.GetString(3)), reader.GetInt64(4) != 0));
+        return result.ToArray();
+    }
+
+    private ReplicaMedia? ReadMediaCore(Guid itemId)
+    {
+        using var command = _db.CreateCommand();
+        command.CommandText = "SELECT MediaId, ContentType, Name FROM ReplicaMedia WHERE ItemId = $item";
+        command.Parameters.AddWithValue("$item", Id(itemId));
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? new(itemId, reader.GetString(0), reader.GetString(1), reader.GetString(2)) : null;
+    }
 
     private void InstallCore(Guid itemId, long revision, string[] tags)
     {
@@ -70,7 +180,7 @@ public sealed class ReplicaStore : IDisposable
         var json = Encode(tags);
         using var tx = _db.BeginTransaction();
         var item = Find(tx, itemId);
-        if (item is not null && (item.HasConflict || !Equal(item.ServerTags, item.DesiredTags) || Pending(tx, itemId) is not null))
+        if (item is not null && (item.ServerRevision == 0 || item.HasConflict || !Equal(item.ServerTags, item.DesiredTags) || Pending(tx, itemId) is not null))
             throw new InvalidOperationException("Cannot overwrite local work.");
         if (item is not null && revision < item.ServerRevision)
             throw new InvalidOperationException("Cannot install an older snapshot.");
@@ -107,6 +217,8 @@ public sealed class ReplicaStore : IDisposable
     {
         using var tx = _db.BeginTransaction();
         var item = Find(tx, itemId) ?? throw new KeyNotFoundException("Replica item not found.");
+        if (item.ServerRevision == 0)
+            throw new InvalidOperationException("Publish the new item before syncing tags.");
         if (item.HasConflict)
             throw new InvalidOperationException("Resolve the conflict before syncing.");
         var pending = Pending(tx, itemId);

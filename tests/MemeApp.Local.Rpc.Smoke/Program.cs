@@ -179,6 +179,8 @@ try
         var attachmentId = Guid.NewGuid();
         await api.AttachMedia(alice, attachmentId, item, mediaId, "video/mp4", "test.mp4", ct);
         await api.AttachMedia(alice, attachmentId, item, mediaId, "video/mp4", "test.mp4", ct);
+        await api.AttachMedia(alice, Guid.NewGuid(), rename, mediaId, "video/mp4", "rename.mp4", ct);
+        await api.AttachMedia(alice, Guid.NewGuid(), replicaItem, mediaId, "video/mp4", "replica.mp4", ct);
         Check((await api.GetMediaInfo(alice, item, ct))?.Contains(mediaId) == true, "Media metadata not linked");
         Check(await bobApi.GetMediaInfo(bob, item, ct) is null, "Media metadata leaked across owners");
         Check(JsonDocument.Parse(await api.List(alice, ct)).RootElement.GetArrayLength() == 3, "Owner library listing incomplete");
@@ -190,6 +192,53 @@ try
         var transfer = new MediaTransfer(api, localMediaDirectory, 8_000_000);
         Check(await transfer.Upload(alice, upload, new MemoryStream(mediaBytes), ct) == mediaId, "Client upload retry failed");
         await transfer.Download(alice, mediaId, ct);
+        var newItemId = Guid.NewGuid();
+        var localCreationPath = Path.Combine(directory, "local-creation.sqlite");
+        using (var creation = new ReplicaStore(localCreationPath, "test/alice"))
+        {
+            await creation.CreateLocal(newItemId, ["offline"], mediaId, "video/mp4", "offline.mp4",
+                new MediaStore(localMediaDirectory), ct);
+            creation.Edit(newItemId, ["offline", "later-edit"]);
+            var pendingNew = creation.NewItems().Single();
+            await using (var source = new MediaStore(localMediaDirectory).OpenRead(mediaId))
+                await transfer.Upload(alice, pendingNew.UploadId, source, ct);
+            await api.Create(alice, pendingNew.CreateOperationId, newItemId, pendingNew.InitialTags, ct);
+            await api.AttachMedia(alice, pendingNew.AttachOperationId, newItemId, mediaId, "video/mp4", "offline.mp4", ct);
+            // Simulate losing the responses before recording publication locally.
+            await new ReplicaPublish(api, creation, localMediaDirectory, 8_000_000).PushNew(alice, ct);
+            Check(creation.NewItems().Length == 0 && creation.Read(newItemId)!.DesiredTags.Contains("later-edit"),
+                "Local creation or later edit was lost");
+            await PushReplica(api, alice, creation, newItemId, ct);
+            Check((await api.Read(alice, newItemId, ct))?.Contains("later-edit") == true, "Edit after offline creation not synced");
+        }
+        var fullReplicaPath = Path.Combine(directory, "full-replica.sqlite");
+        var fullReplicaMediaPath = Path.Combine(directory, "full-replica-media");
+        using (var fullReplica = new ReplicaStore(fullReplicaPath, "test/alice"))
+        {
+            await new ReplicaDownload(api, fullReplica, fullReplicaMediaPath, 8_000_000).Pull(alice, ct);
+            Check(fullReplica.List().Length == 4 && fullReplica.ReadMedia(item)?.MediaId == mediaId, "Full snapshot incomplete");
+            var current = fullReplica.Read(item)!;
+            fullReplica.Edit(item, current.DesiredTags.Append("local-sync").ToArray());
+            Check(await new ReplicaSynchronizer(api, fullReplica, fullReplicaMediaPath, 8_000_000).Synchronize(alice, ct),
+                "Synchronization unexpectedly reported a conflict");
+            Check((await api.Read(alice, item, ct))?.Contains("local-sync") == true, "Replica synchronization did not reach server");
+            var otherPath = Path.Combine(directory, "full-replica-b.sqlite");
+            var otherMedia = Path.Combine(directory, "full-replica-b-media");
+            using var other = new ReplicaStore(otherPath, "test/alice");
+            await new ReplicaDownload(bobApi, other, otherMedia, 8_000_000).Pull(otherAlice, ct);
+            fullReplica.Edit(rename, ["rename-a2"]);
+            other.Edit(rename, ["rename-b2"]);
+            Check(await new ReplicaSynchronizer(api, fullReplica, fullReplicaMediaPath, 8_000_000).Synchronize(alice, ct),
+                "First replica did not sync");
+            var otherSync = new ReplicaSynchronizer(bobApi, other, otherMedia, 8_000_000);
+            Check(!await otherSync.Synchronize(otherAlice, ct), "Concurrent rename did not conflict");
+            var conflict = other.Conflicts().Single(x => !x.Resolved);
+            Check(conflict.Local.SequenceEqual(["rename-b2"]) && conflict.Remote.SequenceEqual(["rename-a2"]),
+                "Replica conflict did not retain both versions");
+            other.Resolve(conflict.OperationId, ["chosen-again"]);
+            Check(await otherSync.Synchronize(otherAlice, ct), "Resolved replica did not sync");
+            Check((await api.Read(alice, rename, ct))?.Contains("chosen-again") == true, "Replica choice did not reach server");
+        }
         await ExpectDenied<FileNotFoundException>(() => bobApi.ReadMedia(bob, mediaId, 0, 100, ct));
         using (var downloaded = new MemoryStream())
         {
@@ -213,6 +262,21 @@ try
         await bobProvider.DisposeAsync();
         await app.StopAsync();
         await new MediaStore(localMediaDirectory).Verify(mediaId);
+        var offlineItem = Guid.NewGuid();
+        using (var creation = new ReplicaStore(localCreationPath, "test/alice"))
+        {
+            await creation.CreateLocal(offlineItem, ["added-offline"], mediaId, "video/mp4", "offline-after-stop.mp4",
+                new MediaStore(localMediaDirectory));
+            creation.Edit(offlineItem, ["added-offline", "edited-offline"]);
+        }
+        using (var creation = new ReplicaStore(localCreationPath, "test/alice"))
+            Check(creation.NewItems().Single().ItemId == offlineItem && creation.Read(offlineItem)!.DesiredTags.Contains("edited-offline"),
+                "Local creation or edit did not survive offline restart");
+        using (var fullReplica = new ReplicaStore(fullReplicaPath, "test/alice"))
+        {
+            Check(fullReplica.List().Length == 4 && fullReplica.ReadMedia(item)?.MediaId == mediaId, "Offline replica unavailable");
+            await new MediaStore(fullReplicaMediaPath).Verify(mediaId);
+        }
         using (var offline = new MediaStore(localMediaDirectory).OpenRead(mediaId))
             Check(offline.Length == mediaBytes.Length, "Offline media was not available after stopping server");
         Console.WriteLine("PASS: loopback Fusion RPC identity, owner isolation, tag merge, media, reset and session revocation");

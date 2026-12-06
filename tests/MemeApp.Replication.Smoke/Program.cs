@@ -89,10 +89,12 @@ try
         Check(current.DesiredTags.SequenceEqual(["a", "base", "later", "remote"]), "Edit during flight was lost");
         var next = replica.Prepare(replicaItem)!;
         Check(next.BaseRevision == 2 && next.Id != pendingId, "Later edit was not queued against the acknowledged revision");
+        replica.Edit(replicaItem, ["a", "base", "later", "remote", "after-send"]);
         replica.Conflict(replicaItem, next.Id, 3, ["base", "server-change"]);
         Check(replica.Read(replicaItem)!.HasConflict, "Replica did not enter conflict state");
         var conflict = replica.Conflicts().Single();
-        Check(conflict.Local.SequenceEqual(["a", "base", "later", "remote"])
+        Check(conflict.Submitted.SequenceEqual(["a", "base", "later", "remote"])
+            && conflict.Local.SequenceEqual(["a", "after-send", "base", "later", "remote"])
             && conflict.Remote.SequenceEqual(["base", "server-change"]), "Replica conflict lost data");
         replica.Resolve(conflict.OperationId, ["chosen"]);
         var resolution = replica.Prepare(replicaItem)!;
