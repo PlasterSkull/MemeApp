@@ -99,6 +99,14 @@ public class LocalLibraryApi(IServiceScopeFactory scopes, LocalSessions sessions
             return JsonSerializer.Serialize(library.List(owner));
     }
 
+    public async Task<string> ListPage(string token, string after, int limit, CancellationToken cancellationToken = default)
+    {
+        var owner = await Owner(token);
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (library)
+            return JsonSerializer.Serialize(library.ListPage(owner, after, limit));
+    }
+
     public async Task<string> UpdateTags(string token, Guid operationId, Guid itemId, long baseRevision, string[] tags, CancellationToken cancellationToken = default)
     {
         var owner = await Owner(token);

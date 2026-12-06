@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Reflection;
 using ActualLab.Fusion;
 using ActualLab.Fusion.Server;
 using ActualLab.Rpc;
@@ -94,6 +95,46 @@ try
         Check((await api.Read(token, addedOffline, ct))?.Contains("new-offline") == true, "Offline creation not uploaded");
         Check(JsonDocument.Parse(await api.List(token, ct)).RootElement.GetArrayLength() == 3, "Library count incorrect");
         Check(replica.NewItems().Length == 0 && replica.ReadMedia(addedOffline)?.MediaId == mediaId, "Replica publication not recorded");
+        var extra = new List<Guid>();
+        for (var i = 0; i < 25; i++)
+        {
+            var id = Guid.NewGuid();
+            extra.Add(id);
+            await api.Create(token, Guid.NewGuid(), id, ["paged"], ct);
+            await api.AttachMedia(token, Guid.NewGuid(), id, mediaId, "image/gif", "paged.gif", ct);
+        }
+        await new ReplicaDownload(api, replica, localMedia, 1_000_000).Pull(token, ct);
+        Check(extra.All(id => replica.ReadMedia(id)?.MediaId == mediaId), "Paged library download incomplete");
+        var stagedId = Guid.Parse("00000000-0000-0000-0000-000000000001");
+        var laterId = Guid.Parse("00000000-0000-0000-0000-000000000002");
+        object Entry(Guid id) => new { ItemId = id, Revision = 1, Tags = new[] { "staged" },
+            Media = new { MediaId = mediaId, ContentType = "image/gif", Name = "paged.gif" } };
+        string Page(long version, bool more, string next, params object[] entries)
+            => JsonSerializer.Serialize(new { Version = version, HasMore = more, Next = next, Entries = entries });
+        var fake = DispatchProxy.Create<ILocalLibraryApi, PageProxy>();
+        ((PageProxy)(object)fake).List = (after, limit) => after == ""
+            ? Page(1, true, stagedId.ToString("D"), Entry(stagedId))
+            : Page(2, false, laterId.ToString("D"), Entry(laterId));
+        try { await new ReplicaDownload(fake, replica, localMedia, 1_000_000).Pull(token, ct); throw new Exception("Changing scan succeeded"); }
+        catch (InvalidOperationException) { }
+        Check(replica.Read(stagedId) is null && replica.Read(laterId) is null, "Invalidated scan modified replica");
+        ((PageProxy)(object)fake).List = (after, limit) => Page(1, false, stagedId.ToString("D"), Entry(laterId), Entry(stagedId));
+        try { await new ReplicaDownload(fake, replica, localMedia, 1_000_000).Pull(token, ct); throw new Exception("Unordered scan succeeded"); }
+        catch (InvalidDataException) { }
+        Check(replica.Read(stagedId) is null && replica.Read(laterId) is null, "Unordered scan modified replica");
+        replica.Edit(item, ["offline-preserved"]);
+        var pending = replica.Prepare(item)!;
+        try
+        {
+            replica.InstallSnapshot([
+                (stagedId, 1, ["staged"], new(stagedId, mediaId, "image/gif", "paged.gif")),
+                (item, replica.Read(item)!.ServerRevision + 1, ["remote"], new(item, mediaId, "image/gif", "sample.gif"))
+            ]);
+            throw new Exception("Dirty snapshot succeeded");
+        }
+        catch (InvalidOperationException) { }
+        Check(replica.Read(stagedId) is null && replica.Prepare(item)!.Id == pending.Id
+            && replica.Read(item)!.DesiredTags.Contains("offline-preserved"), "Snapshot rollback lost offline changes");
         await api.RequestPasswordReset("alice@example.test", ct);
         Check(await api.ResetPassword(mailbox.UserId!, mailbox.Token!, "NewPass12345!x", ct), "Password reset failed");
         var revoked = false;
@@ -106,6 +147,15 @@ try
 finally
 {
     Directory.Delete(directory, recursive: true);
+}
+
+public class PageProxy : DispatchProxy
+{
+    public Func<string, int, string> List { get; set; } = null!;
+    protected override object? Invoke(MethodInfo? method, object?[]? args)
+        => method?.Name == nameof(ILocalLibraryApi.ListPage)
+            ? Task.FromResult(List((string)args![1]!, (int)args[2]!))
+            : throw new NotSupportedException();
 }
 
 static class Harness

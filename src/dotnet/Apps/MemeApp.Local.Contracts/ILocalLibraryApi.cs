@@ -17,6 +17,7 @@ public interface ILocalLibraryApi : IComputeService
     Task CreateWithMedia(string token, Guid operationId, Guid itemId, string[] tags, string mediaId, string contentType, string name, CancellationToken cancellationToken = default);
     Task<string?> Read(string token, Guid itemId, CancellationToken cancellationToken = default);
     Task<string> List(string token, CancellationToken cancellationToken = default);
+    Task<string> ListPage(string token, string after, int limit, CancellationToken cancellationToken = default);
     Task<string> UpdateTags(string token, Guid operationId, Guid itemId, long baseRevision, string[] tags, CancellationToken cancellationToken = default);
     Task<long> UploadChunk(string token, Guid uploadId, long offset, byte[] chunk, CancellationToken cancellationToken = default);
     Task<string> FinishUpload(string token, Guid uploadId, CancellationToken cancellationToken = default);

@@ -74,6 +74,34 @@ public sealed class ReplicaStore : IDisposable
     public ReplicaNewItem[] NewItems() => Locked(NewItemsCore);
     public void MarkPublished(Guid itemId, Guid createOperationId) => Locked(() => MarkPublishedCore(itemId, createOperationId));
 
+    // Caller must verify every media original first. Apply the scan atomically against current local edits.
+    public void InstallSnapshot((Guid ItemId, long Revision, string[] Tags, ReplicaMedia Media)[] entries)
+    {
+        Locked(() =>
+        {
+            using var tx = _db.BeginTransaction();
+            foreach (var (itemId, revision, tags, media) in entries)
+            {
+                if (media.ItemId != itemId || media.ContentType is not ("image/png" or "image/jpeg" or "image/gif" or "video/mp4" or "video/webm")
+                    || string.IsNullOrWhiteSpace(media.Name) || media.Name.Length > 200)
+                    throw new ArgumentException("Invalid media metadata.");
+                var item = Find(tx, itemId);
+                if (item is null || item.ServerRevision != revision)
+                    InstallCore(tx, itemId, revision, tags);
+                else if (!Equal(item.ServerTags, Decode(Encode(tags))))
+                    throw new InvalidDataException("Server revision changed content.");
+                var existing = ReadMediaCore(itemId);
+                if (existing is not null && (existing.MediaId != media.MediaId || existing.ContentType != media.ContentType || existing.Name != media.Name))
+                    throw new InvalidOperationException("Replacing cached media is not supported.");
+                Execute(tx, """
+                    INSERT OR IGNORE INTO ReplicaMedia (ItemId, MediaId, ContentType, Name)
+                    VALUES ($item, $media, $type, $name)
+                    """, ("$item", Id(itemId)), ("$media", media.MediaId), ("$type", media.ContentType), ("$name", media.Name));
+            }
+            tx.Commit();
+        });
+    }
+
     // Both metadata and retry identifiers are durable before any upload begins.
     public async Task CreateLocal(Guid itemId, string[] tags, string mediaId, string contentType, string name, MediaStore media, CancellationToken cancellationToken = default)
     {
@@ -176,10 +204,16 @@ public sealed class ReplicaStore : IDisposable
 
     private void InstallCore(Guid itemId, long revision, string[] tags)
     {
+        using var tx = _db.BeginTransaction();
+        InstallCore(tx, itemId, revision, tags);
+        tx.Commit();
+    }
+
+    private void InstallCore(SqliteTransaction tx, Guid itemId, long revision, string[] tags)
+    {
         if (itemId == Guid.Empty || revision < 1)
             throw new ArgumentException("Invalid snapshot.");
         var json = Encode(tags);
-        using var tx = _db.BeginTransaction();
         var item = Find(tx, itemId);
         if (item is not null && (item.ServerRevision == 0 || item.HasConflict || !Equal(item.ServerTags, item.DesiredTags) || Pending(tx, itemId) is not null))
             throw new InvalidOperationException("Cannot overwrite local work.");
@@ -192,7 +226,6 @@ public sealed class ReplicaStore : IDisposable
             VALUES ($id, $rev, $tags, $tags, 0)
             ON CONFLICT(Id) DO UPDATE SET Revision = $rev, ServerTags = $tags, DesiredTags = $tags
             """, ("$id", Id(itemId)), ("$rev", revision), ("$tags", json));
-        tx.Commit();
     }
 
     private ReplicaItem? ReadCore(Guid itemId)

@@ -34,6 +34,7 @@ public sealed class LibraryStore : IDisposable
                     Owner TEXT NOT NULL, ItemId TEXT NOT NULL, MediaId TEXT NOT NULL, ContentType TEXT NOT NULL, Name TEXT NOT NULL,
                     PRIMARY KEY (Owner, ItemId),
                     FOREIGN KEY (Owner, ItemId) REFERENCES Items (Owner, ItemId));
+                CREATE TABLE IF NOT EXISTS OwnerVersions (Owner TEXT PRIMARY KEY NOT NULL, Version INTEGER NOT NULL);
                 """;
             command.ExecuteNonQuery();
         }
@@ -71,6 +72,7 @@ public sealed class LibraryStore : IDisposable
             ("$owner", owner), ("$item", itemId.ToString("D")), ("$tags", json));
         Execute(tx, "INSERT INTO AppliedOperations (Owner, OperationId, ItemId, Fingerprint, Result) VALUES ($owner, $op, $item, $fingerprint, $result)",
             ("$owner", owner), ("$op", op), ("$item", itemId.ToString("D")), ("$fingerprint", fingerprint), ("$result", "{}"));
+        BumpVersion(tx, owner);
         tx.Commit();
     }
 
@@ -104,6 +106,7 @@ public sealed class LibraryStore : IDisposable
             ("$owner", owner), ("$item", item), ("$media", media.MediaId), ("$type", media.ContentType), ("$name", media.Name));
         Execute(tx, "INSERT INTO AppliedOperations (Owner, OperationId, ItemId, Fingerprint, Result) VALUES ($owner, $op, $item, $fingerprint, $result)",
             ("$owner", owner), ("$op", op), ("$item", item), ("$fingerprint", fingerprint), ("$result", "{}"));
+        BumpVersion(tx, owner);
         tx.Commit();
     }
 
@@ -125,7 +128,7 @@ public sealed class LibraryStore : IDisposable
         command.CommandText = """
             SELECT i.ItemId, i.Revision, i.Tags, m.MediaId, m.ContentType, m.Name
             FROM Items i LEFT JOIN ItemMedia m ON m.Owner = i.Owner AND m.ItemId = i.ItemId
-            WHERE i.Owner = $owner ORDER BY i.ItemId
+            WHERE i.Owner = $owner ORDER BY i.ItemId LIMIT 51
             """;
         command.Parameters.AddWithValue("$owner", owner);
         using var reader = command.ExecuteReader();
@@ -135,7 +138,40 @@ public sealed class LibraryStore : IDisposable
             var media = reader.IsDBNull(3) ? null : new MediaInfo(reader.GetString(3), reader.GetString(4), reader.GetString(5));
             result.Add(new(Guid.Parse(reader.GetString(0)), reader.GetInt64(1), DecodeTags(reader.GetString(2)), media));
         }
+        if (result.Count > 50)
+            throw new InvalidOperationException("Use paged listing for libraries larger than 50 items.");
         return result.ToArray();
+    }
+
+    // Stable ordering, bounded response, and an owner-scoped change counter.
+    // Clients must restart the scan if the version changes during the scan.
+    public LibraryPage ListPage(string owner, string after, int limit)
+    {
+        ValidateOwner(owner);
+        if (after is null || (after.Length != 0 && !Guid.TryParseExact(after, "D", out _)) || limit is < 1 or > 50)
+            throw new ArgumentException("Invalid pagination.");
+        using var tx = _db.BeginTransaction();
+        long version;
+        using (var versionCommand = Command(tx, "SELECT Version FROM OwnerVersions WHERE Owner = $owner", ("$owner", owner)))
+            version = (long?)versionCommand.ExecuteScalar() ?? 0;
+        using var command = Command(tx, """
+            SELECT i.ItemId, i.Revision, i.Tags, m.MediaId, m.ContentType, m.Name
+            FROM Items i LEFT JOIN ItemMedia m ON m.Owner = i.Owner AND m.ItemId = i.ItemId
+            WHERE i.Owner = $owner AND i.ItemId > $after ORDER BY i.ItemId LIMIT $limit
+            """, ("$owner", owner), ("$after", after.ToLowerInvariant()), ("$limit", limit + 1));
+        using var reader = command.ExecuteReader();
+        var result = new List<LibraryEntry>();
+        while (reader.Read())
+        {
+            var media = reader.IsDBNull(3) ? null : new MediaInfo(reader.GetString(3), reader.GetString(4), reader.GetString(5));
+            result.Add(new(Guid.Parse(reader.GetString(0)), reader.GetInt64(1), DecodeTags(reader.GetString(2)), media));
+        }
+        var more = result.Count > limit;
+        if (more)
+            result.RemoveAt(result.Count - 1);
+        reader.Close();
+        tx.Commit();
+        return new(version, more, result.Count == 0 ? "" : result[^1].ItemId.ToString("D"), result.ToArray());
     }
 
     // History is retained; deciding whether a conflict is resolved is left to the client for now.
@@ -184,6 +220,7 @@ public sealed class LibraryStore : IDisposable
             ("$owner", owner), ("$item", item), ("$media", media.MediaId), ("$type", media.ContentType), ("$name", media.Name));
         Execute(tx, "INSERT INTO AppliedOperations (Owner, OperationId, ItemId, Fingerprint, Result) VALUES ($owner, $op, $item, $fingerprint, $result)",
             ("$owner", owner), ("$op", op), ("$item", item), ("$fingerprint", fingerprint), ("$result", "{}"));
+        BumpVersion(tx, owner);
         tx.Commit();
     }
 
@@ -258,6 +295,7 @@ public sealed class LibraryStore : IDisposable
                     ("$revision", currentRevision), ("$tags", mergedJson), ("$owner", owner), ("$item", item));
                 Execute(tx, "INSERT INTO Revisions (Owner, ItemId, Revision, Tags) VALUES ($owner, $item, $revision, $tags)",
                     ("$owner", owner), ("$item", item), ("$revision", currentRevision), ("$tags", mergedJson));
+                BumpVersion(tx, owner);
             }
             result = new("applied", currentRevision, baseline, local, current, merged);
         }
@@ -291,6 +329,11 @@ public sealed class LibraryStore : IDisposable
     private static string Fingerprint(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
     private static void ValidateOwner(string owner) => ArgumentException.ThrowIfNullOrWhiteSpace(owner);
+
+    private void BumpVersion(SqliteTransaction tx, string owner) => Execute(tx, """
+        INSERT INTO OwnerVersions (Owner, Version) VALUES ($owner, 1)
+        ON CONFLICT(Owner) DO UPDATE SET Version = Version + 1
+        """, ("$owner", owner));
 
     private static void ValidateMedia(Guid operationId, Guid itemId, MediaInfo media)
     {
