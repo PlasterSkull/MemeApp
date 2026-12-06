@@ -75,6 +75,11 @@ ws.onopen = async () => {
             await click('Выбрать тестовый TLS');
             await wait(`document.querySelector('[role=status]')?.textContent.includes('Выбран тестовый TLS')`);
         }
+        if (process.env.TEST_ACCOUNT_LINKS) {
+            stage = 'account links';
+            await require('./account-links.cjs')({ evaluate, wait, fill, click });
+            return;
+        }
         stage = 'registration';
         await fill('Логин', 'testworker');
         await fill('Email', 'testworker@example.test');

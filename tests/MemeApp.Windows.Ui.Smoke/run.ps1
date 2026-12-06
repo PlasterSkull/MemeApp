@@ -1,4 +1,4 @@
-param([switch]$Tls)
+param([switch]$Tls, [switch]$AccountLinks)
 
 $ErrorActionPreference = 'Stop'
 $serverPort = if ($Tls) { 35545 } else { 35544 }
@@ -73,6 +73,7 @@ try {
     $env:TEST_SERVER_PORT = $serverPort
     $env:TEST_SERVER_MODE = $serverMode
     $env:TEST_VERIFY_EXE = (Resolve-Path 'tests/MemeApp.Local.External.Smoke/bin/Debug/net10.0/MemeApp.Local.External.Smoke.exe').Path
+    if ($AccountLinks) { $env:TEST_ACCOUNT_LINKS = '1' }
     node tests/MemeApp.Windows.Ui.Smoke/run.cjs
     if ($LASTEXITCODE -ne 0) { throw 'Isolated UI smoke failed.' }
 }
@@ -87,7 +88,7 @@ finally {
         $server.Refresh()
         if (-not $server.HasExited) { Stop-Process -Id $server.Id -Force }
     }
-    foreach ($name in @('TEST_WEBVIEW_WS', 'TEST_MAILBOX', 'TEST_IMAGE', 'TEST_VIDEO', 'TEST_GIF', 'TEST_SERVER_PID', 'TEST_SERVER_EXE', 'TEST_SERVER_ROOT', 'TEST_SERVER_PORT', 'TEST_SERVER_MODE', 'TEST_TLS_PIN', 'TEST_VERIFY_EXE', 'WEBVIEW2_USER_DATA_FOLDER', 'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS', 'MEMEAPP_TEST_ISOLATED_ROOT')) {
+    foreach ($name in @('TEST_ACCOUNT_LINKS', 'TEST_WEBVIEW_WS', 'TEST_MAILBOX', 'TEST_IMAGE', 'TEST_VIDEO', 'TEST_GIF', 'TEST_SERVER_PID', 'TEST_SERVER_EXE', 'TEST_SERVER_ROOT', 'TEST_SERVER_PORT', 'TEST_SERVER_MODE', 'TEST_TLS_PIN', 'TEST_VERIFY_EXE', 'WEBVIEW2_USER_DATA_FOLDER', 'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS', 'MEMEAPP_TEST_ISOLATED_ROOT')) {
         Remove-Item "Env:$name" -ErrorAction SilentlyContinue
     }
     if (Test-Path $base) { Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue }
