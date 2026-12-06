@@ -10,11 +10,13 @@ public sealed class ReplicaStore : IDisposable
     private readonly object _gate = new();
     private readonly SemaphoreSlim _syncGate = new(1, 1);
     private readonly string _protocolLockPath;
+    public string AccountId { get; }
 
     public ReplicaStore(string path, string accountId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
+        AccountId = accountId;
         _protocolLockPath = Path.GetFullPath(path) + ".protocol.lock";
         _db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
         try
