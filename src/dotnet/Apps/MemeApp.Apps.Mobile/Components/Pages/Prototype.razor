@@ -59,6 +59,31 @@ else
     <input id="prototype-tags" @bind="newTags" />
     <InputFile OnChange="Import" disabled="@busy" accept="image/png,image/jpeg,image/gif,video/mp4,video/webm" />
     <button @onclick="ImportClipboard" disabled="@busy">Добавить из буфера (Windows / Android)</button>
+    <p>Журнал защищает импорт файлов. Импорт из буфера пока работает отдельно и не восстанавливается из журнала.</p>
+    <section aria-label="Журнал импорта файлов">
+        <h2>Журнал импорта файлов</h2>
+        <p>Записи и частичные данные сохраняются. Полные копии можно восстановить повторно; дубликат не создаётся.</p>
+        @if (journalError)
+        {
+            <p>Не удалось прочитать журнал. Данные не удалены; проверьте доступ к папке приложения.</p>
+        }
+        @foreach (var entry in journalEntries)
+        {
+            var validId = Guid.TryParseExact(Path.GetFileName(entry.Directory), "N", out var journalId);
+            <div class="journal-entry">
+                <strong>@(entry.Intent?.DisplayName ?? Path.GetFileName(entry.Directory))</strong>
+                @if (entry.IsStaged && entry.Error is null && entry.Intent is not null && validId)
+                {
+                    <span> — полная копия, доступна для восстановления.</span>
+                    <button @onclick="() => RecoverImport(journalId)" disabled="@busy">Восстановить</button>
+                }
+                else
+                {
+                    <span> — неполная или повреждённая запись; автоматическое восстановление невозможно. Данные сохранены.</span>
+                }
+            </div>
+        }
+    </section>
     <label for="prototype-search">Поиск по всем тегам</label>
     <input id="prototype-search" @bind="search" @bind:event="oninput" />
     @foreach (var conflict in replica.Conflicts().Where(x => !x.Resolved))
@@ -114,6 +139,9 @@ else
     private ReplicaStore? replica;
     private string? token;
     private string? mediaDirectory;
+    private ImportJournal? importJournal;
+    private IReadOnlyList<ImportJournalEntry> journalEntries = [];
+    private bool journalError;
     private string username = "", email = "", password = "", userId = "", code = "";
     private string accountLink = "";
     private string tlsPin = "";
@@ -171,8 +199,20 @@ else
         try { await action(timeout.Token); }
         catch (OperationCanceledException) { status = "Время запроса истекло или операция отменена; проверьте состояние перед повтором."; }
         catch (Exception) { status = "Операция не выполнена или её результат неизвестен. Проверьте тестовый сервер и данные."; }
-        finally { busy = false; }
+        finally { RefreshJournal(); busy = false; }
     }
+
+    private void RefreshJournal()
+    {
+        try { journalEntries = importJournal?.Inspect() ?? []; journalError = false; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            journalEntries = [];
+            journalError = true;
+        }
+    }
+
+    private JournaledImport Imports() => new(importJournal!, replica!, new MediaStore(mediaDirectory!), MaxMediaBytes);
 
     private Task Register() => Run(async ct =>
     {
@@ -248,6 +288,7 @@ else
             catch (Exception) { syncFailed = true; }
             replica = candidate;
             mediaDirectory = folder;
+            importJournal = new ImportJournal(Path.Combine(root, "import-journal"));
             PrototypeMediaProvider.Open(folder);
             token = signedIn;
             if (!IsIsolatedTest)
@@ -264,7 +305,7 @@ else
         }
         catch
         {
-            if (ReferenceEquals(replica, candidate)) { replica = null; mediaDirectory = null; token = null; entries = []; PrototypeMediaProvider.Close(); }
+            if (ReferenceEquals(replica, candidate)) { replica = null; mediaDirectory = null; importJournal = null; token = null; entries = []; PrototypeMediaProvider.Close(); }
             candidate.Dispose();
             throw;
         }
@@ -297,11 +338,12 @@ else
         if (!File.Exists(path)) { status = "Локальная библиотека отсутствует; войдите заново."; return; }
         replica = new ReplicaStore(path, account);
         mediaDirectory = Path.Combine(root, "media");
+        importJournal = new ImportJournal(Path.Combine(root, "import-journal"));
         PrototypeMediaProvider.Open(mediaDirectory);
         try { token = await SecureStorage.Default.GetAsync(SessionKey(account)); }
         catch (Exception) { token = null; }
         try { await Refresh(); }
-        catch { replica.Dispose(); replica = null; mediaDirectory = null; token = null; entries = []; PrototypeMediaProvider.Close(); throw; }
+        catch { replica.Dispose(); replica = null; mediaDirectory = null; importJournal = null; token = null; entries = []; PrototypeMediaProvider.Close(); throw; }
         if (token is not null) background ??= Background();
         status = token is null ? "Офлайн-библиотека открыта; для синхронизации войдите заново." : "Офлайн-библиотека открыта; будет выполнена попытка синхронизации.";
     });
@@ -358,13 +400,21 @@ else
         var file = args.File;
         if (file.ContentType is not ("image/png" or "image/jpeg" or "image/gif" or "video/mp4" or "video/webm"))
             throw new InvalidOperationException("Unsupported media.");
-        var media = new MediaStore(mediaDirectory!);
+        var imports = Imports();
+        var intent = await imports.Begin("file", file.Name, file.ContentType, Tags(newTags), ct);
         await using var stream = file.OpenReadStream(MaxMediaBytes, ct);
-        var id = await media.Put(stream, MaxMediaBytes, ct);
-        await replica!.CreateLocal(Guid.NewGuid(), Tags(newTags), id, file.ContentType, file.Name, media, ct);
+        await imports.Stage(intent, stream, ct);
+        await imports.Recover(intent, ct);
         newTags = "";
         await Refresh();
         status = "Тестовый файл сохранён локально.";
+    }, TimeSpan.FromMinutes(30));
+
+    private Task RecoverImport(Guid id) => Run(async ct =>
+    {
+        await Imports().Recover(id, ct);
+        await Refresh();
+        status = "Запись импорта восстановлена локально; повторное восстановление не создаёт дубликат.";
     }, TimeSpan.FromMinutes(30));
 
     private Task ImportClipboard() => Run(async ct =>
@@ -496,7 +546,7 @@ else
 
     private Task Close() => Run(ct =>
     {
-        replica?.Dispose(); replica = null; token = null; mediaDirectory = null; entries = []; editing = null; editBaseline = null; PrototypeMediaProvider.Close();
+        replica?.Dispose(); replica = null; token = null; mediaDirectory = null; importJournal = null; entries = []; editing = null; editBaseline = null; PrototypeMediaProvider.Close();
         status = "Тестовая библиотека закрыта.";
         return Task.CompletedTask;
     });

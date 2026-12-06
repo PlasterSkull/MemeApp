@@ -103,6 +103,51 @@ ws.onopen = async () => {
         await uploadFile(process.env.TEST_IMAGE);
         await wait(`document.querySelector('[role=status]')?.textContent.includes('файл сохранён локально')`);
         await wait(`document.querySelector('.meme img')`);
+        if (process.env.TEST_JOURNAL_ONLY) {
+            stage = 'journal recovery after reopening';
+            const prototypeRoot = path.join(process.env.TEST_CLIENT_ROOT, 'memeapp-disposable-prototype');
+            const accounts = fs.readdirSync(prototypeRoot, { withFileTypes: true }).filter(x => x.isDirectory());
+            if (accounts.length !== 1 || !/^[0-9A-F]{64}$/.test(accounts[0].name))
+                throw new Error('Unexpected isolated account root');
+            const journalRoot = path.join(prototypeRoot, accounts[0].name, 'import-journal');
+            const actual = fs.readdirSync(journalRoot);
+            if (actual.length !== 1 || !fs.existsSync(path.join(journalRoot, actual[0], 'staged')))
+                throw new Error('File import did not stage to the journal');
+            await click('Закрыть библиотеку');
+            await wait(`document.querySelector('input[aria-label="Логин"]')`);
+            const stagedId = crypto.randomUUID().replaceAll('-', '');
+            const partialId = crypto.randomUUID().replaceAll('-', '');
+            for (const [id, name, complete] of [[stagedId, 'recovery-test.png', true], [partialId, 'partial-test.png', false]]) {
+                const dir = path.join(journalRoot, id);
+                fs.mkdirSync(dir);
+                const intent = { SourceKind: 'file', DisplayName: name,
+                    Metadata: { version: '1', itemId: crypto.randomUUID().replaceAll('-', ''), contentType: 'image/png', tags: '["recovery-tag"]' } };
+                fs.writeFileSync(path.join(dir, 'intent.json'), JSON.stringify(intent), { flag: 'wx' });
+                fs.writeFileSync(path.join(dir, 'content.stage'), complete ? fs.readFileSync(process.env.TEST_IMAGE) : Buffer.from([1, 2]), { flag: 'wx' });
+                if (complete) fs.writeFileSync(path.join(dir, 'staged'), '', { flag: 'wx' });
+            }
+            await fill('Пароль', 'Pass123456!x');
+            await click('Вход по логину или email');
+            await wait(`document.querySelector('input[type="file"]')`);
+            await wait(`[...document.querySelectorAll('.journal-entry')].some(x=>x.textContent.includes('partial-test.png') && x.textContent.includes('неполная') && !x.querySelector('button'))`);
+            await wait(`[...document.querySelectorAll('.journal-entry')].some(x=>x.textContent.includes('recovery-test.png') && x.textContent.includes('полная копия'))`);
+            for (let i = 0; i < 2; i++) {
+                const mediaRoot = path.join(prototypeRoot, accounts[0].name, 'media');
+                const before = fs.readdirSync(mediaRoot).filter(x => x.startsWith('.incoming-')).length;
+                await evaluate(`(()=>{let e=[...document.querySelectorAll('.journal-entry')].find(x=>x.textContent.includes('recovery-test.png'));e.querySelector('button').click()})()`);
+                for (let j = 0; j < 100 && fs.readdirSync(mediaRoot).filter(x => x.startsWith('.incoming-')).length <= before; j++)
+                    await new Promise(resolve => setTimeout(resolve, 100));
+                if (fs.readdirSync(mediaRoot).filter(x => x.startsWith('.incoming-')).length <= before)
+                    throw new Error('Recovery did not run');
+                await wait(`[...document.querySelectorAll('.meme')].filter(x=>x.textContent.includes('recovery-test.png')).length === 1`);
+                await wait(`document.querySelector('[role=status]')?.textContent.includes('Запись импорта восстановлена') && ![...document.querySelectorAll('.journal-entry')].find(x=>x.textContent.includes('recovery-test.png')).querySelector('button').disabled`);
+            }
+            if (!fs.readFileSync(path.join(journalRoot, partialId, 'content.stage')).equals(Buffer.from([1, 2])) ||
+                !fs.readFileSync(path.join(journalRoot, stagedId, 'content.stage')).equals(fs.readFileSync(process.env.TEST_IMAGE)))
+                throw new Error('Journal artifacts changed');
+            console.log('PASS: isolated Windows journal file import and recovery');
+            return;
+        }
         await click('Синхронизировать');
         await wait(`document.querySelector('[role=status]')?.textContent.includes('Тестовая синхронизация завершена')`);
         const verifyArgs = mode => process.env.TEST_TLS_PIN ? [`--tls-${mode}`, process.env.TEST_TLS_PIN] : [`--${mode}`];
@@ -129,7 +174,7 @@ ws.onopen = async () => {
         await wait(`document.querySelector('input[aria-label="Новые теги"]')`);
         await fill('Новые теги', 'offline-tag,after-conflict');
         await click('Сохранить');
-        await wait(`document.querySelector('section')?.textContent.includes('after-conflict')`);
+        await wait(`[...document.querySelectorAll('section')].some(x=>x.textContent.includes('Конфликт тегов:') && x.textContent.includes('after-conflict'))`);
         await click('Оставить локальные');
         await wait(`document.querySelector('[role=status]')?.textContent.includes('Выбор сохранён локально')`);
         await click('Синхронизировать');
@@ -201,7 +246,7 @@ ws.onopen = async () => {
         if (!offlinePlayed)
             throw new Error('Offline video did not play');
         stage = 'missing local original';
-        // Only remove the GIF generated by run.ps1, inside this run's isolated root.
+        // Move only the generated GIF within this run's isolated root; retain its bytes.
         const digest = crypto.createHash('sha256').update(fs.readFileSync(process.env.TEST_GIF)).digest('hex');
         const prototypeRoot = path.join(process.env.TEST_CLIENT_ROOT, 'memeapp-disposable-prototype');
         const accounts = fs.readdirSync(prototypeRoot, { withFileTypes: true }).filter(x => x.isDirectory());
@@ -210,7 +255,7 @@ ws.onopen = async () => {
         const missing = path.join(prototypeRoot, accounts[0].name, 'media', digest);
         if (!fs.existsSync(missing) || !fs.readFileSync(missing).equals(fs.readFileSync(process.env.TEST_GIF)))
             throw new Error('Synthetic local original not found');
-        fs.unlinkSync(missing);
+        fs.renameSync(missing, missing + '.synthetic-test-missing');
         // An unrelated edit forces a fresh gallery projection while the server is stopped.
         await evaluate(`(()=>{let a=[...document.querySelectorAll('.meme')].find(x=>x.textContent.includes('synthetic-video.mp4'));[...a.querySelectorAll('button')].find(x=>x.textContent.trim()==='Изменить теги').click()})()`);
         await wait(`document.querySelector('input[aria-label="Новые теги"]')`);
