@@ -94,6 +94,61 @@ ws.onopen = async () => {
         await fill('Код подтверждения', message.token);
         await click('Подтвердить');
         await wait(`document.querySelector('[role=status]')?.textContent.includes('Почта подтверждена')`);
+        if (process.env.TEST_FIRST_USE_ONLY) {
+            stage = 'first snapshot failure';
+            // This database and trigger belong exclusively to this run. Fail at the
+            // transaction's marker write, after authentication and snapshot download.
+            const { DatabaseSync } = require('node:sqlite');
+            const owner = process.env.TEST_TLS_PIN
+                ? `127.0.0.1:35545:${process.env.TEST_TLS_PIN}/${message.userId}`
+                : `127.0.0.1:35544/${message.userId}`;
+            const accountDir = path.join(process.env.TEST_CLIENT_ROOT, 'memeapp-disposable-prototype',
+                crypto.createHash('sha256').update(owner).digest('hex').toUpperCase());
+            fs.mkdirSync(accountDir, { recursive: true });
+            const dbPath = path.join(accountDir, 'replica.sqlite');
+            const db = new DatabaseSync(dbPath);
+            db.exec(`CREATE TABLE ReplicaState (Id INTEGER PRIMARY KEY CHECK (Id = 1), InitialSnapshotComplete INTEGER NOT NULL);
+                CREATE TRIGGER test_fail_insert BEFORE INSERT ON ReplicaState BEGIN SELECT RAISE(ABORT, 'test fault'); END;`);
+            db.close();
+            await fill('Пароль', 'Pass123456!x');
+            await click('Вход по логину или email');
+            await wait(`document.querySelector('[role=status]')?.textContent.includes('Первичная загрузка не завершена')`);
+            if (await evaluate(`!!document.querySelector('input[type="file"]')`))
+                throw new Error('Incomplete library opened');
+            const check = new DatabaseSync(dbPath);
+            if (check.prepare('SELECT count(*) AS n FROM ReplicaState').get().n !== 0)
+                throw new Error('Failed snapshot marked complete');
+            check.exec('DROP TRIGGER test_fail_insert');
+            check.close();
+            stage = 'retry initial snapshot';
+            await fill('Пароль', 'Pass123456!x');
+            await click('Вход по логину или email');
+            await wait(`document.querySelector('input[type="file"]')`);
+            await wait(`document.querySelector('[role=status]')?.textContent.includes('Тестовая библиотека открыта')`);
+            await click('Закрыть библиотеку');
+            await wait(`document.querySelector('input[aria-label="Логин"]')`);
+            const fault = new DatabaseSync(dbPath);
+            if (fault.prepare('SELECT InitialSnapshotComplete AS n FROM ReplicaState WHERE Id = 1').get()?.n !== 1)
+                throw new Error('Retry did not persist completion');
+            // UPSERT fires INSERT triggers even when the row already exists.
+            fault.exec(`CREATE TRIGGER test_fail_insert BEFORE INSERT ON ReplicaState BEGIN SELECT RAISE(ABORT, 'test fault'); END;`);
+            fault.close();
+            stage = 'established replica after failed sync';
+            await fill('Пароль', 'Pass123456!x');
+            await click('Вход по логину или email');
+            await wait(`document.querySelector('[role=status]')?.textContent.includes('Библиотека открыта локально; синхронизация не завершена')`);
+            if (!await evaluate(`!!document.querySelector('input[type="file"]')`))
+                throw new Error('Established replica was not opened');
+            await fillSelector('#prototype-tags', 'after-failure');
+            await uploadFile(process.env.TEST_IMAGE);
+            await wait(`document.querySelector('.meme')?.textContent.includes('after-failure')`);
+            const established = new DatabaseSync(dbPath);
+            if (established.prepare('SELECT InitialSnapshotComplete AS n FROM ReplicaState WHERE Id = 1').get()?.n !== 1)
+                throw new Error('Later failure invalidated completed replica');
+            established.close();
+            console.log('PASS: first snapshot failure refused, retry succeeded, established replica opened after later failure');
+            return;
+        }
         stage = 'login';
         await fill('Пароль', 'Pass123456!x');
         await click('Вход по логину или email');

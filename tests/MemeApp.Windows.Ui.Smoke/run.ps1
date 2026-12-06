@@ -1,4 +1,4 @@
-param([switch]$Tls, [switch]$AccountLinks, [switch]$JournalOnly)
+param([switch]$Tls, [switch]$AccountLinks, [switch]$JournalOnly, [switch]$FirstUseOnly)
 
 $ErrorActionPreference = 'Stop'
 $serverPort = if ($Tls) { 35545 } else { 35544 }
@@ -76,6 +76,7 @@ try {
     $env:TEST_VERIFY_EXE = (Resolve-Path 'tests/MemeApp.Local.External.Smoke/bin/Debug/net10.0/MemeApp.Local.External.Smoke.exe').Path
     if ($AccountLinks) { $env:TEST_ACCOUNT_LINKS = '1' }
     if ($JournalOnly) { $env:TEST_JOURNAL_ONLY = '1' }
+    if ($FirstUseOnly) { $env:TEST_FIRST_USE_ONLY = '1' }
     node tests/MemeApp.Windows.Ui.Smoke/run.cjs
     if ($LASTEXITCODE -ne 0) { throw 'Isolated UI smoke failed.' }
 }
@@ -90,7 +91,7 @@ finally {
         $server.Refresh()
         if (-not $server.HasExited) { Stop-Process -Id $server.Id -Force }
     }
-    foreach ($name in @('TEST_ACCOUNT_LINKS', 'TEST_JOURNAL_ONLY', 'TEST_WEBVIEW_WS', 'TEST_MAILBOX', 'TEST_IMAGE', 'TEST_VIDEO', 'TEST_GIF', 'TEST_CLIENT_ROOT', 'TEST_SERVER_PID', 'TEST_SERVER_EXE', 'TEST_SERVER_ROOT', 'TEST_SERVER_PORT', 'TEST_SERVER_MODE', 'TEST_TLS_PIN', 'TEST_VERIFY_EXE', 'WEBVIEW2_USER_DATA_FOLDER', 'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS', 'MEMEAPP_TEST_ISOLATED_ROOT')) {
+    foreach ($name in @('TEST_ACCOUNT_LINKS', 'TEST_JOURNAL_ONLY', 'TEST_FIRST_USE_ONLY', 'TEST_WEBVIEW_WS', 'TEST_MAILBOX', 'TEST_IMAGE', 'TEST_VIDEO', 'TEST_GIF', 'TEST_CLIENT_ROOT', 'TEST_SERVER_PID', 'TEST_SERVER_EXE', 'TEST_SERVER_ROOT', 'TEST_SERVER_PORT', 'TEST_SERVER_MODE', 'TEST_TLS_PIN', 'TEST_VERIFY_EXE', 'WEBVIEW2_USER_DATA_FOLDER', 'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS', 'MEMEAPP_TEST_ISOLATED_ROOT')) {
         Remove-Item "Env:$name" -ErrorAction SilentlyContinue
     }
     Write-Host "Isolated UI test artifacts retained at $base"

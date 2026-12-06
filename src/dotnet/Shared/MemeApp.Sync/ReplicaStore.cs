@@ -22,6 +22,7 @@ public sealed class ReplicaStore : IDisposable
                 schema.CommandText = """
                     PRAGMA foreign_keys = ON;
                     CREATE TABLE IF NOT EXISTS ReplicaOwner (Id TEXT NOT NULL);
+                    CREATE TABLE IF NOT EXISTS ReplicaState (Id INTEGER PRIMARY KEY CHECK (Id = 1), InitialSnapshotComplete INTEGER NOT NULL);
                     CREATE TABLE IF NOT EXISTS ReplicaItems (
                         Id TEXT PRIMARY KEY NOT NULL, Revision INTEGER NOT NULL, ServerTags TEXT NOT NULL,
                         DesiredTags TEXT NOT NULL, Conflict INTEGER NOT NULL DEFAULT 0);
@@ -77,6 +78,13 @@ public sealed class ReplicaStore : IDisposable
         Locked(() => ResolveCore(operationId, chosenTags, expectedLocalTags ?? throw new ArgumentNullException(nameof(expectedLocalTags))));
     public ReplicaConflict[] Conflicts() => Locked(ConflictsCore);
     public ReplicaItem[] List() => Locked(ListCore);
+    // Missing state, including databases created by older prototypes, is incomplete.
+    public bool InitialSnapshotComplete => Locked(() =>
+    {
+        using var command = _db.CreateCommand();
+        command.CommandText = "SELECT InitialSnapshotComplete FROM ReplicaState WHERE Id = 1";
+        return command.ExecuteScalar() is long value && value == 1;
+    });
     public ReplicaMedia? ReadMedia(Guid itemId) => Locked(() => ReadMediaCore(itemId));
     public ReplicaNewItem[] NewItems() => Locked(NewItemsCore);
     public void MarkPublished(Guid itemId, Guid createOperationId) => Locked(() => MarkPublishedCore(itemId, createOperationId));
@@ -105,6 +113,7 @@ public sealed class ReplicaStore : IDisposable
                     VALUES ($item, $media, $type, $name)
                     """, ("$item", Id(itemId)), ("$media", media.MediaId), ("$type", media.ContentType), ("$name", media.Name));
             }
+            Execute(tx, "INSERT INTO ReplicaState (Id, InitialSnapshotComplete) VALUES (1, 1) ON CONFLICT(Id) DO UPDATE SET InitialSnapshotComplete = 1");
             tx.Commit();
         });
     }

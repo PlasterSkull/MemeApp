@@ -286,6 +286,12 @@ else
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception) { syncFailed = true; }
+            if (!candidate.InitialSnapshotComplete)
+            {
+                candidate.Dispose();
+                status = "Первичная загрузка не завершена. Подключитесь к сети и повторите вход.";
+                return;
+            }
             replica = candidate;
             mediaDirectory = folder;
             importJournal = new ImportJournal(Path.Combine(root, "import-journal"));
@@ -336,7 +342,14 @@ else
         var root = Root(account);
         var path = Path.Combine(root, "replica.sqlite");
         if (!File.Exists(path)) { status = "Локальная библиотека отсутствует; войдите заново."; return; }
-        replica = new ReplicaStore(path, account);
+        var candidate = new ReplicaStore(path, account);
+        if (!candidate.InitialSnapshotComplete)
+        {
+            candidate.Dispose();
+            status = "Первичная загрузка не завершена; войдите в сеть и повторите вход.";
+            return;
+        }
+        replica = candidate;
         mediaDirectory = Path.Combine(root, "media");
         importJournal = new ImportJournal(Path.Combine(root, "import-journal"));
         PrototypeMediaProvider.Open(mediaDirectory);

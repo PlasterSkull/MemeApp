@@ -1,6 +1,7 @@
 using System.Text.Json;
 using MemeApp.Library.Server;
 using MemeApp.Sync;
+using Microsoft.Data.Sqlite;
 
 static void Check(bool value, string message)
 {
@@ -25,6 +26,55 @@ var directory = Path.Combine(Path.GetTempPath(), $"memeapp-replication-{Guid.New
 Directory.CreateDirectory(directory);
 try
 {
+    var initialPath = Path.Combine(directory, "initial.sqlite");
+    var firstId = Guid.NewGuid();
+    var secondId = Guid.NewGuid();
+    using (var initial = new ReplicaStore(initialPath, "owner"))
+    {
+        Check(!initial.InitialSnapshotComplete, "New replica marked complete");
+        try
+        {
+            initial.InstallSnapshot([
+                (firstId, 1, ["first"], new ReplicaMedia(firstId, "media", "image/png", "first.png")),
+                (secondId, 1, [], new ReplicaMedia(secondId, "media", "invalid", "bad"))
+            ]);
+            throw new Exception("Invalid snapshot accepted");
+        }
+        catch (ArgumentException) { }
+        Check(!initial.InitialSnapshotComplete && initial.Read(firstId) is null, "Failed install was not atomic");
+    }
+    using (var initial = new ReplicaStore(initialPath, "owner"))
+    {
+        Check(!initial.InitialSnapshotComplete && initial.List().Length == 0, "Failed install survived restart");
+        initial.InstallSnapshot([(firstId, 1, ["first"], new ReplicaMedia(firstId, "media", "image/png", "first.png"))]);
+        Check(initial.InitialSnapshotComplete, "Retry did not complete");
+    }
+    using (var initial = new ReplicaStore(initialPath, "owner"))
+    {
+        Check(initial.InitialSnapshotComplete && initial.Read(firstId) is not null, "Completed snapshot did not survive restart");
+        try { initial.InstallSnapshot([(secondId, 1, [], new ReplicaMedia(secondId, "media", "invalid", "bad"))]); }
+        catch (ArgumentException) { }
+        Check(initial.InitialSnapshotComplete && initial.Read(firstId) is not null, "Later failure invalidated established replica");
+    }
+    var emptyPath = Path.Combine(directory, "empty.sqlite");
+    using (var empty = new ReplicaStore(emptyPath, "owner"))
+        empty.InstallSnapshot([]);
+    using (var empty = new ReplicaStore(emptyPath, "owner"))
+        Check(empty.InitialSnapshotComplete && empty.List().Length == 0, "Empty snapshot did not survive restart");
+    // Simulate an old prototype database with existing data but no completion evidence.
+    using (var db = new SqliteConnection($"Data Source={initialPath};Pooling=False"))
+    {
+        db.Open();
+        using var command = db.CreateCommand();
+        command.CommandText = "DROP TABLE ReplicaState";
+        command.ExecuteNonQuery();
+    }
+    using (var legacy = new ReplicaStore(initialPath, "owner"))
+    {
+        Check(!legacy.InitialSnapshotComplete && legacy.Read(firstId) is not null, "Legacy migration inferred completeness or lost data");
+        legacy.InstallSnapshot([(firstId, 1, ["first"], new ReplicaMedia(firstId, "media", "image/png", "first.png"))]);
+        Check(legacy.InitialSnapshotComplete, "Legacy retry did not complete");
+    }
     var serverPath = Path.Combine(directory, "server.sqlite");
     var aPath = Path.Combine(directory, "a.sqlite");
     var bPath = Path.Combine(directory, "b.sqlite");
