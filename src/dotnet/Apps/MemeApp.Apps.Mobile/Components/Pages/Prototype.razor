@@ -53,7 +53,7 @@ else
     <label for="prototype-tags">Теги нового файла через запятую</label>
     <input id="prototype-tags" @bind="newTags" />
     <InputFile OnChange="Import" disabled="@busy" accept="image/png,image/jpeg,image/gif,video/mp4,video/webm" />
-    <button @onclick="ImportClipboard" disabled="@busy">Добавить из буфера (Windows)</button>
+    <button @onclick="ImportClipboard" disabled="@busy">Добавить из буфера (Windows / Android)</button>
     <label for="prototype-search">Поиск по всем тегам</label>
     <input id="prototype-search" @bind="search" @bind:event="oninput" />
     @foreach (var conflict in replica.Conflicts().Where(x => !x.Resolved))
@@ -367,9 +367,31 @@ else
         newTags = "";
         await Refresh();
         status = "Файл из буфера сохранён локально.";
+#elif ANDROID
+        // Only consume an explicit content URI; never interpret clipboard text as a path or URL.
+        var context = Android.App.Application.Context;
+        var clipboard = (Android.Content.ClipboardManager?)context.GetSystemService(Android.Content.Context.ClipboardService);
+        var clip = clipboard?.PrimaryClip;
+        if (clip is null || clip.ItemCount != 1)
+            throw new InvalidOperationException("Copy one image.");
+        var uri = clip.GetItemAt(0)?.Uri;
+        if (uri is null || !string.Equals(uri.Scheme, "content", StringComparison.Ordinal))
+            throw new InvalidOperationException("Unsupported clipboard URI.");
+        var resolver = context.ContentResolver ?? throw new InvalidOperationException("Content resolver unavailable.");
+        var type = resolver.GetType(uri);
+        if (type is not ("image/png" or "image/jpeg" or "image/gif"))
+            throw new InvalidOperationException("Unsupported clipboard image.");
+        var name = type == "image/jpeg" ? "clipboard.jpg" : type == "image/gif" ? "clipboard.gif" : "clipboard.png";
+        var media = new MediaStore(mediaDirectory!);
+        using var stream = resolver.OpenInputStream(uri) ?? throw new InvalidOperationException("Clipboard image unavailable.");
+        var id = await media.Put(stream, MaxMediaBytes, ct);
+        await replica!.CreateLocal(Guid.NewGuid(), Tags(newTags), id, type, name, media, ct);
+        newTags = "";
+        await Refresh();
+        status = "Изображение из буфера сохранено локально.";
 #else
         await Task.CompletedTask;
-        status = "Буфер изображений пока поддерживается только в тестовом Windows-клиенте.";
+        status = "Буфер изображений поддерживается только в тестовых Windows- и Android-клиентах.";
 #endif
     }, TimeSpan.FromMinutes(30));
 
