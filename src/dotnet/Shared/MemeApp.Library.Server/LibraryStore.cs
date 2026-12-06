@@ -455,17 +455,26 @@ public sealed class LibraryStore : IDisposable
     }
 
     public TagUpdateResult UpdateTags(string owner, Guid operationId, Guid itemId, long baseRevision, string[] tags)
+        => UpdateTagsCore(owner, operationId, itemId, baseRevision, tags, false);
+
+    // Experimental storage foundation only; owner must be authenticated by the caller.
+    // A replay returns its original result even if the item was subsequently deleted.
+    public TagUpdateResult UpdateTagsV2(string owner, Guid operationId, Guid itemId, long baseRevision, string[] tags)
+        => UpdateTagsCore(owner, operationId, itemId, baseRevision, tags, true);
+
+    private TagUpdateResult UpdateTagsCore(string owner, Guid operationId, Guid itemId, long baseRevision, string[] tags, bool v2)
     {
         ValidateOwner(owner);
         if (operationId == Guid.Empty || itemId == Guid.Empty || baseRevision < 1)
             throw new ArgumentException("Invalid update.");
         var localJson = EncodeTags(tags);
         var local = DecodeTags(localJson);
-        var fingerprint = Fingerprint($"update\n{itemId:D}\n{baseRevision}\n{localJson}");
+        var fingerprint = Fingerprint($"{(v2 ? "update-v2" : "update")}\n{itemId:D}\n{baseRevision}\n{localJson}");
         var item = itemId.ToString("D");
         var operation = operationId.ToString("D");
         using var tx = _db.BeginTransaction();
-        RequireLegacyCompatible(tx, owner);
+        if (!v2)
+            RequireLegacyCompatible(tx, owner);
         using (var prior = Command(tx, "SELECT Fingerprint, Result FROM AppliedOperations WHERE Owner = $owner AND OperationId = $op",
             ("$owner", owner), ("$op", operation)))
         using (var reader = prior.ExecuteReader())
@@ -480,14 +489,24 @@ public sealed class LibraryStore : IDisposable
                 return previous;
             }
         }
+        using (var prior = Command(tx, "SELECT 1 FROM DeletionOperationsV2 WHERE Owner = $owner AND OperationId = $op",
+            ("$owner", owner), ("$op", operation)))
+            if (prior.ExecuteScalar() is not null)
+                throw new InvalidOperationException("Operation id was already used with different content.");
         long currentRevision;
         string[] current;
-        using (var query = Command(tx, "SELECT Revision, Tags FROM Items WHERE Owner = $owner AND ItemId = $item",
+        using (var query = Command(tx, """
+            SELECT i.Revision, i.Tags, t.Revision FROM Items i
+            LEFT JOIN ItemTombstonesV2 t ON t.Owner = i.Owner AND t.ItemId = i.ItemId
+            WHERE i.Owner = $owner AND i.ItemId = $item
+            """,
             ("$owner", owner), ("$item", item)))
         using (var reader = query.ExecuteReader())
         {
             if (!reader.Read())
                 throw new KeyNotFoundException("Item not found.");
+            if (!reader.IsDBNull(2))
+                throw new InvalidOperationException("Cannot update a deleted item.");
             currentRevision = reader.GetInt64(0);
             current = DecodeTags(reader.GetString(1));
         }
