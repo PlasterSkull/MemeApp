@@ -133,15 +133,23 @@ public sealed class LibraryStore : IDisposable
 
     // The caller must have verified the complete media for this owner before this transaction.
     public void CreateMediaItem(string owner, Guid operationId, Guid itemId, string[] tags, MediaInfo media)
+        => CreateMediaItemCore(owner, operationId, itemId, tags, media, false);
+
+    // Experimental storage only; see docs/media-v2-storage-boundary.md before adapting.
+    public void CreateMediaItemV2(string owner, Guid operationId, Guid itemId, string[] tags, MediaInfo media)
+        => CreateMediaItemCore(owner, operationId, itemId, tags, media, true);
+
+    private void CreateMediaItemCore(string owner, Guid operationId, Guid itemId, string[] tags, MediaInfo media, bool v2)
     {
         ValidateOwner(owner);
         ValidateMedia(operationId, itemId, media);
         var json = EncodeTags(tags);
         var item = itemId.ToString("D");
         var op = operationId.ToString("D");
-        var fingerprint = Fingerprint($"create-media\n{item}\n{json}\n{JsonSerializer.Serialize(media)}");
+        var fingerprint = Fingerprint($"{(v2 ? "create-media-v2" : "create-media")}\n{item}\n{json}\n{JsonSerializer.Serialize(media)}");
         using var tx = _db.BeginTransaction();
-        RequireLegacyCompatible(tx, owner);
+        if (!v2)
+            RequireLegacyCompatible(tx, owner);
         using (var prior = Command(tx, "SELECT Fingerprint FROM AppliedOperations WHERE Owner = $owner AND OperationId = $op",
             ("$owner", owner), ("$op", op)))
         {
@@ -153,6 +161,14 @@ public sealed class LibraryStore : IDisposable
                 tx.Commit();
                 return;
             }
+        }
+        RequireUnusedDeletionOperation(tx, owner, op);
+        if (v2)
+        {
+            using var existingItem = Command(tx, "SELECT 1 FROM Items WHERE Owner = $owner AND ItemId = $item",
+                ("$owner", owner), ("$item", item));
+            if (existingItem.ExecuteScalar() is not null)
+                throw new InvalidOperationException("Item id already exists, including deleted items.");
         }
         Execute(tx, "INSERT INTO Items (Owner, ItemId, Revision, Tags) VALUES ($owner, $item, 1, $tags)",
             ("$owner", owner), ("$item", item), ("$tags", json));
@@ -395,14 +411,22 @@ public sealed class LibraryStore : IDisposable
 
     // The caller must first verify that this owner's media exists and is complete.
     public void AttachMedia(string owner, Guid operationId, Guid itemId, MediaInfo media)
+        => AttachMediaCore(owner, operationId, itemId, media, false);
+
+    // Experimental storage only. Replays remain valid after deletion; see docs/media-v2-storage-boundary.md.
+    public void AttachMediaV2(string owner, Guid operationId, Guid itemId, MediaInfo media)
+        => AttachMediaCore(owner, operationId, itemId, media, true);
+
+    private void AttachMediaCore(string owner, Guid operationId, Guid itemId, MediaInfo media, bool v2)
     {
         ValidateOwner(owner);
         ValidateMedia(operationId, itemId, media);
         var op = operationId.ToString("D");
         var item = itemId.ToString("D");
-        var fingerprint = Fingerprint($"attach\n{item}\n{JsonSerializer.Serialize(media)}");
+        var fingerprint = Fingerprint($"{(v2 ? "attach-v2" : "attach")}\n{item}\n{JsonSerializer.Serialize(media)}");
         using var tx = _db.BeginTransaction();
-        RequireLegacyCompatible(tx, owner);
+        if (!v2)
+            RequireLegacyCompatible(tx, owner);
         using (var prior = Command(tx, "SELECT Fingerprint FROM AppliedOperations WHERE Owner = $owner AND OperationId = $op",
             ("$owner", owner), ("$op", op)))
         {
@@ -414,6 +438,20 @@ public sealed class LibraryStore : IDisposable
                 tx.Commit();
                 return;
             }
+        }
+        RequireUnusedDeletionOperation(tx, owner, op);
+        if (v2)
+        {
+            using var target = Command(tx, """
+                SELECT t.ItemId FROM Items i
+                LEFT JOIN ItemTombstonesV2 t ON t.Owner = i.Owner AND t.ItemId = i.ItemId
+                WHERE i.Owner = $owner AND i.ItemId = $item
+                """, ("$owner", owner), ("$item", item));
+            using var reader = target.ExecuteReader();
+            if (!reader.Read())
+                throw new KeyNotFoundException("Item not found.");
+            if (!reader.IsDBNull(0))
+                throw new InvalidOperationException("Cannot attach media to a deleted item.");
         }
         Execute(tx, "INSERT INTO ItemMedia (Owner, ItemId, MediaId, ContentType, Name) VALUES ($owner, $item, $media, $type, $name)",
             ("$owner", owner), ("$item", item), ("$media", media.MediaId), ("$type", media.ContentType), ("$name", media.Name));
@@ -573,6 +611,14 @@ public sealed class LibraryStore : IDisposable
     private static string Fingerprint(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
     private static void ValidateOwner(string owner) => ArgumentException.ThrowIfNullOrWhiteSpace(owner);
+
+    private void RequireUnusedDeletionOperation(SqliteTransaction tx, string owner, string operation)
+    {
+        using var prior = Command(tx, "SELECT 1 FROM DeletionOperationsV2 WHERE Owner = $owner AND OperationId = $op",
+            ("$owner", owner), ("$op", operation));
+        if (prior.ExecuteScalar() is not null)
+            throw new InvalidOperationException("Operation id was already used with different content.");
+    }
 
     // V1 snapshots cannot represent deletion. Do not let a legacy client install
     // an incomplete snapshot or acknowledge writes after any owner deletion.
