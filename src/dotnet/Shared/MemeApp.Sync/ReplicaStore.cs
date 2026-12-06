@@ -54,6 +54,13 @@ public sealed class ReplicaStore : IDisposable
                     CREATE TABLE IF NOT EXISTS ReplicaTombstonesV2 (
                         ItemId TEXT PRIMARY KEY NOT NULL, Revision INTEGER NOT NULL);
                     CREATE TABLE IF NOT EXISTS ReplicaProtocolV2 (Id INTEGER PRIMARY KEY CHECK (Id = 1));
+                    CREATE TABLE IF NOT EXISTS ReplicaTagWritesV2 (
+                        OperationId TEXT PRIMARY KEY NOT NULL,
+                        FOREIGN KEY (OperationId) REFERENCES ReplicaPending(OperationId));
+                    CREATE TABLE IF NOT EXISTS ReplicaTagWriteReceiptsV2 (
+                        OperationId TEXT PRIMARY KEY NOT NULL, ItemId TEXT NOT NULL,
+                        BaseRevision INTEGER NOT NULL, Status TEXT NOT NULL, Revision INTEGER NOT NULL,
+                        BaseTags TEXT NOT NULL, LocalTags TEXT NOT NULL, RemoteTags TEXT NOT NULL, ValueTags TEXT NOT NULL);
                     CREATE TABLE IF NOT EXISTS ReplicaDeletesV2 (
                         OperationId TEXT PRIMARY KEY NOT NULL, ItemId TEXT NOT NULL UNIQUE,
                         BaseRevision INTEGER NOT NULL, Status TEXT, ResultRevision INTEGER,
@@ -93,6 +100,26 @@ public sealed class ReplicaStore : IDisposable
                 schema.ExecuteNonQuery();
             }
             using var tx = _db.BeginTransaction();
+            // Older experimental databases coupled immutable history to the
+            // active pending row. Copy every row atomically into an independent
+            // table before retiring that schema; no receipt is discarded.
+            using (var foreignKeys = Command(tx, "SELECT 1 FROM pragma_foreign_key_list('ReplicaTagWriteReceiptsV2') LIMIT 1"))
+            {
+                if (foreignKeys.ExecuteScalar() is not null)
+                {
+                    Execute(tx, """
+                        CREATE TABLE ReplicaTagWriteReceiptsV2_Independent (
+                            OperationId TEXT PRIMARY KEY NOT NULL, ItemId TEXT NOT NULL,
+                            BaseRevision INTEGER NOT NULL, Status TEXT NOT NULL, Revision INTEGER NOT NULL,
+                            BaseTags TEXT NOT NULL, LocalTags TEXT NOT NULL, RemoteTags TEXT NOT NULL, ValueTags TEXT NOT NULL);
+                        INSERT INTO ReplicaTagWriteReceiptsV2_Independent
+                            SELECT OperationId, ItemId, BaseRevision, Status, Revision, BaseTags, LocalTags, RemoteTags, ValueTags
+                            FROM ReplicaTagWriteReceiptsV2;
+                        DROP TABLE ReplicaTagWriteReceiptsV2;
+                        ALTER TABLE ReplicaTagWriteReceiptsV2_Independent RENAME TO ReplicaTagWriteReceiptsV2;
+                        """);
+                }
+            }
             // Replace the former one-decision-ever constraint with a durable
             // supersession chain. Existing decision rows are never changed.
             Execute(tx, "DROP INDEX IF EXISTS IX_ReplicaDeleteDecisionsV2_Conflict");
@@ -199,6 +226,174 @@ public sealed class ReplicaStore : IDisposable
     });
     public ReplicaNewItem[] NewItems() => Locked(NewItemsCore);
     public void MarkPublished(Guid itemId, Guid createOperationId) => Locked(() => MarkPublishedCore(itemId, createOperationId));
+
+    // Staging primitive only: no response consumer or transport is wired to it.
+    // V1 pending operations cannot be retried as V2: the server fingerprints
+    // them differently, even when their other fields match.
+    internal OfflineOperation? PrepareTagWriteV2(Guid itemId) => Locked(() =>
+    {
+        using var tx = _db.BeginTransaction();
+        using (var mode = Command(tx, "SELECT 1 FROM ReplicaProtocolV2 WHERE Id = 1"))
+            if (mode.ExecuteScalar() is null) throw new InvalidOperationException("V2 replica required.");
+        var pending = Pending(tx, itemId);
+        if (pending is not null)
+        {
+            using var marker = Command(tx, "SELECT 1 FROM ReplicaTagWritesV2 WHERE OperationId = $op", ("$op", Id(pending.Id)));
+            if (marker.ExecuteScalar() is null)
+                throw new InvalidOperationException("Legacy pending operation requires reconciliation.");
+            tx.Commit();
+            return pending;
+        }
+        var item = Find(tx, itemId) ?? throw new KeyNotFoundException("Replica item not found.");
+        if (item.ServerRevision < 1 || item.HasConflict || HasDelete(tx, itemId) || Tombstone(tx, itemId) is not null)
+            throw new InvalidOperationException("Tag write blocked by unresolved work or tombstone.");
+        using (var unpublished = Command(tx, "SELECT 1 FROM ReplicaNewItems WHERE ItemId = $item", ("$item", Id(itemId))))
+            if (unpublished.ExecuteScalar() is not null)
+                throw new InvalidOperationException("Publication outcome must be reconciled first.");
+        // Keep a newer live observation intact: the server merges the immutable
+        // original base against its current revision. Never rebase local work
+        // merely because a newer snapshot was observed.
+        using (var observed = Command(tx, "SELECT Deleted FROM ReplicaObservedRemoteV2 WHERE ItemId = $id", ("$id", Id(itemId))))
+            if (observed.ExecuteScalar() is long deleted && deleted != 0)
+                throw new InvalidOperationException("Tag write blocked by an observed tombstone.");
+        ObserveRemoteV2(tx, itemId, item.ServerRevision, false, Encode(item.ServerTags), allowOlder: true);
+        if (Equal(item.ServerTags, item.DesiredTags))
+        {
+            tx.Commit();
+            return null;
+        }
+        var operation = new OfflineOperation(Guid.NewGuid(), itemId, item.ServerRevision, Encode(item.ServerTags), Encode(item.DesiredTags));
+        Execute(tx, "INSERT INTO ReplicaOperationIds (Id) VALUES ($id)", ("$id", Id(operation.Id)));
+        Execute(tx, """
+            INSERT INTO ReplicaPending (OperationId, ItemId, BaseRevision, BaseTags, SubmittedTags)
+            VALUES ($op, $item, $revision, $base, $submitted)
+            """, ("$op", Id(operation.Id)), ("$item", Id(itemId)), ("$revision", operation.BaseRevision),
+            ("$base", operation.BaseValue), ("$submitted", operation.LocalValue));
+        Execute(tx, "INSERT INTO ReplicaTagWritesV2 (OperationId) VALUES ($op)", ("$op", Id(operation.Id)));
+        tx.Commit();
+        return operation;
+    });
+
+    // This is a receipt, not completion: pending, item state, observations and
+    // conflicts are left untouched. Even an old but authentic result must be
+    // retained when a newer observation arrived while its response was lost.
+    internal void RecordTagWriteReceiptV2(TagWriteReceiptV2 result) => Locked(() =>
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        if (result.OperationId == Guid.Empty || result.ItemId == Guid.Empty || result.BaseRevision < 1 ||
+            result.Revision < result.BaseRevision || result.Status is not ("applied" or "conflict" or "deleted"))
+            throw new InvalidDataException("Invalid tag receipt identity or status.");
+        var baseline = Encode(result.Base);
+        var local = Encode(result.Local);
+        var remote = Encode(result.Remote);
+        var value = Encode(result.Value);
+        // Wire values must already be canonical, not merely normalize to the
+        // same set: this makes duplicate comparison unambiguous.
+        if (!Decode(baseline).SequenceEqual(result.Base, StringComparer.Ordinal) ||
+            !Decode(local).SequenceEqual(result.Local, StringComparer.Ordinal) ||
+            !Decode(remote).SequenceEqual(result.Remote, StringComparer.Ordinal) ||
+            !Decode(value).SequenceEqual(result.Value, StringComparer.Ordinal))
+            throw new InvalidDataException("Non-canonical tag receipt.");
+        if ((result.Status == "deleted" && (result.Revision <= result.BaseRevision ||
+                result.Remote.Length != 0 || result.Value.Length != 0)) ||
+            (result.Status == "conflict" && result.Value.Length != 0) ||
+            (result.Status == "applied" && result.Revision == result.BaseRevision && baseline != value))
+            throw new InvalidDataException("Invalid tag receipt outcome.");
+        if (result.Status == "applied")
+        {
+            var merged = ThreeWayMerge.Tags(result.Base, result.Local, result.Remote);
+            // The server does not mutate or change spelling for a set-equal
+            // no-op. Otherwise it persists the exact canonical merge.
+            var expected = Equal(merged, result.Remote) ? result.Remote : merged;
+            if (PotentialRenameConflict(result.Base, result.Local, result.Remote) || merged.Length > 100 ||
+                !expected.SequenceEqual(result.Value, StringComparer.Ordinal))
+                throw new InvalidDataException("Applied result does not match server merge semantics.");
+        }
+        if (result.Status == "conflict")
+        {
+            // A conflict needs a changed remote revision and one of the
+            // server's actual conflict predicates. Reject it before immutable
+            // insertion so a forged response cannot poison a later retry.
+            var merged = ThreeWayMerge.Tags(result.Base, result.Local, result.Remote);
+            if (result.Revision <= result.BaseRevision ||
+                (!PotentialRenameConflict(result.Base, result.Local, result.Remote) && merged.Length <= 100))
+                throw new InvalidDataException("Conflict result does not match server merge semantics.");
+        }
+        using var tx = _db.BeginTransaction();
+        using (var mode = Command(tx, "SELECT 1 FROM ReplicaProtocolV2 WHERE Id = 1"))
+            if (mode.ExecuteScalar() is null) throw new InvalidOperationException("V2 replica required.");
+        using (var prior = Command(tx, """
+            SELECT ItemId, BaseRevision, Status, Revision, BaseTags, LocalTags, RemoteTags, ValueTags
+            FROM ReplicaTagWriteReceiptsV2 WHERE OperationId = $op
+            """, ("$op", Id(result.OperationId))))
+        using (var reader = prior.ExecuteReader())
+        {
+            if (reader.Read())
+            {
+                if (reader.GetString(0) != Id(result.ItemId) || reader.GetInt64(1) != result.BaseRevision ||
+                    reader.GetString(2) != result.Status || reader.GetInt64(3) != result.Revision ||
+                    reader.GetString(4) != baseline || reader.GetString(5) != local ||
+                    reader.GetString(6) != remote || reader.GetString(7) != value)
+                    throw new InvalidDataException("Receipt differs from previously recorded outcome.");
+                reader.Close();
+                tx.Commit();
+                return;
+            }
+        }
+        var pending = Pending(tx, result.ItemId);
+        if (pending is null || pending.Id != result.OperationId || pending.BaseRevision != result.BaseRevision ||
+            !StringComparer.Ordinal.Equals(pending.BaseValue, baseline) || !StringComparer.Ordinal.Equals(pending.LocalValue, local))
+            throw new InvalidOperationException("Receipt does not match pending operation.");
+        using (var marker = Command(tx, "SELECT 1 FROM ReplicaTagWritesV2 WHERE OperationId = $op", ("$op", Id(result.OperationId))))
+            if (marker.ExecuteScalar() is null) throw new InvalidOperationException("Pending operation is not a V2 tag write.");
+
+        var deleted = result.Status == "deleted";
+        var liveTags = result.Status == "applied" ? value : remote;
+        using (var observation = Command(tx, "SELECT Revision, Deleted, Tags FROM ReplicaObservedRemoteV2 WHERE ItemId = $id", ("$id", Id(result.ItemId))))
+        using (var reader = observation.ExecuteReader())
+        {
+            if (reader.Read())
+            {
+                var observedRevision = reader.GetInt64(0);
+                var observedDeleted = reader.GetInt64(1) != 0;
+                if ((observedDeleted && !deleted && result.Revision >= observedRevision) ||
+                    (deleted && !observedDeleted && result.Revision <= observedRevision) ||
+                    (deleted && observedDeleted && result.Revision != observedRevision) ||
+                    (result.Revision == observedRevision &&
+                        (deleted != observedDeleted || (!deleted && !Equal(Decode(reader.GetString(2)), Decode(liveTags))))))
+                    throw new InvalidDataException("Receipt contradicts a durable remote observation.");
+            }
+        }
+        var tombstone = Tombstone(tx, result.ItemId);
+        if (tombstone is not null &&
+            (deleted ? result.Revision != tombstone.Value : result.Revision >= tombstone.Value))
+            throw new InvalidDataException("Receipt contradicts a durable tombstone.");
+
+        Execute(tx, """
+            INSERT INTO ReplicaTagWriteReceiptsV2
+                (OperationId, ItemId, BaseRevision, Status, Revision, BaseTags, LocalTags, RemoteTags, ValueTags)
+            VALUES ($op, $item, $baseRevision, $status, $revision, $base, $local, $remote, $value)
+            """, ("$op", Id(result.OperationId)), ("$item", Id(result.ItemId)), ("$baseRevision", result.BaseRevision),
+            ("$status", result.Status), ("$revision", result.Revision), ("$base", baseline),
+            ("$local", local), ("$remote", remote), ("$value", value));
+        tx.Commit();
+    });
+
+    internal TagWriteReceiptV2? ReadTagWriteReceiptV2(Guid operationId) => Locked(() =>
+    {
+        using var query = _db.CreateCommand();
+        query.CommandText = """
+            SELECT ItemId, BaseRevision, Status, Revision, BaseTags, LocalTags, RemoteTags, ValueTags
+            FROM ReplicaTagWriteReceiptsV2 WHERE OperationId = $op
+            """;
+        query.Parameters.AddWithValue("$op", Id(operationId));
+        using var reader = query.ExecuteReader();
+        return reader.Read()
+            ? new TagWriteReceiptV2(operationId, Guid.Parse(reader.GetString(0)), reader.GetInt64(1),
+                reader.GetString(2), reader.GetInt64(3), Decode(reader.GetString(4)), Decode(reader.GetString(5)),
+                Decode(reader.GetString(6)), Decode(reader.GetString(7)))
+            : null;
+    });
 
     // Internal staging only. Existing local work must be reconciled first. Subsequent
     // edits are retained even if the request has already reached the server.
@@ -843,6 +1038,16 @@ public sealed class ReplicaStore : IDisposable
         Locked(() =>
         {
         using var tx = _db.BeginTransaction();
+        // A V1 operation may already have reached the server. Its ID cannot
+        // safely be replayed as V2 because the server fingerprints protocols
+        // differently. Do not strand it by switching off the V1 completion path.
+        using (var legacyPending = Command(tx, """
+            SELECT 1 FROM ReplicaPending p
+            WHERE NOT EXISTS (SELECT 1 FROM ReplicaTagWritesV2 v WHERE v.OperationId = p.OperationId)
+            LIMIT 1
+            """))
+            if (legacyPending.ExecuteScalar() is not null)
+                throw new InvalidOperationException("Reconcile pending V1 tag operations before V2 activation or scan.");
         var seen = new HashSet<Guid>();
         foreach (var entry in entries)
         {
@@ -851,15 +1056,39 @@ public sealed class ReplicaStore : IDisposable
                 || (entry.Deleted && (entry.Tags is not null || entry.Media is not null))
                 || (!entry.Deleted && entry.Tags is null))
                 throw new InvalidDataException("Invalid V2 snapshot entry.");
-            if (HasDelete(tx, entry.ItemId) || HasObservedRemoteV2(tx, entry.ItemId))
+            // A receipt is not installed as item state, but it is still durable
+            // evidence. A later scan must not contradict or predate it.
+            using (var receipts = Command(tx, """
+                SELECT Status, Revision, RemoteTags, ValueTags FROM ReplicaTagWriteReceiptsV2 WHERE ItemId = $id
+                """, ("$id", Id(entry.ItemId))))
+            using (var receiptReader = receipts.ExecuteReader())
+                while (receiptReader.Read())
+                {
+                    var status = receiptReader.GetString(0);
+                    var receiptRevision = receiptReader.GetInt64(1);
+                    if (entry.Revision < receiptRevision ||
+                        (status == "deleted" && (!entry.Deleted || entry.Revision != receiptRevision)) ||
+                        (entry.Revision == receiptRevision &&
+                            (entry.Deleted != (status == "deleted") ||
+                             (!entry.Deleted && !Equal(Decode(receiptReader.GetString(status == "applied" ? 3 : 2)), entry.Tags!)))))
+                        throw new InvalidDataException("Snapshot contradicts a durable tag receipt.");
+                }
+            var item = Find(tx, entry.ItemId);
+            // Dirty entries are intentionally not installed below. Nevertheless,
+            // record what the scan saw, including before any write is prepared.
+            // Otherwise a newer remote revision disappears without a trace.
+            var dirty = item is not null && (item.ServerRevision == 0 || item.HasConflict
+                || !Equal(item.ServerTags, item.DesiredTags) || Pending(tx, entry.ItemId) is not null);
+            if (HasDelete(tx, entry.ItemId) || HasObservedRemoteV2(tx, entry.ItemId) || dirty)
             {
+                if (dirty && !HasObservedRemoteV2(tx, entry.ItemId) && item!.ServerRevision > 0)
+                    ObserveRemoteV2(tx, entry.ItemId, item.ServerRevision, false, Encode(item.ServerTags), allowOlder: false);
                 ObserveRemoteV2(tx, entry.ItemId, entry.Revision, entry.Deleted,
                     entry.Deleted ? null : Encode(entry.Tags!), allowOlder: false);
                 if (!entry.Deleted)
                     ObserveMediaV2(tx, entry.ItemId, entry.Revision, entry.Media);
             }
             var oldTombstone = Tombstone(tx, entry.ItemId);
-            var item = Find(tx, entry.ItemId);
             if (entry.Deleted)
             {
                 using var conflictQuery = Command(tx, "SELECT MAX(RemoteRevision) FROM ReplicaConflicts WHERE ItemId = $id",

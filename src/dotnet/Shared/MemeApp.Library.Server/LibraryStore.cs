@@ -500,14 +500,25 @@ public sealed class LibraryStore : IDisposable
     public TagUpdateResult UpdateTagsV2(string owner, Guid operationId, Guid itemId, long baseRevision, string[] tags)
         => UpdateTagsCore(owner, operationId, itemId, baseRevision, tags, true);
 
-    private TagUpdateResult UpdateTagsCore(string owner, Guid operationId, Guid itemId, long baseRevision, string[] tags, bool v2)
+    // Internal experiment: a separate fingerprint prevents accidental replay of
+    // an old V2 operation through a protocol with different terminal outcomes.
+    internal TagWriteResultV2 UpdateTagsDurableV2(string owner, Guid operationId, Guid itemId, long baseRevision, string[] baseTags, string[] tags)
+    {
+        ArgumentNullException.ThrowIfNull(baseTags);
+        var result = UpdateTagsCore(owner, operationId, itemId, baseRevision, tags, true, baseTags);
+        return new(operationId, itemId, baseRevision, result.Status, result.Revision,
+            result.Base, result.Local, result.Remote, result.Value);
+    }
+
+    private TagUpdateResult UpdateTagsCore(string owner, Guid operationId, Guid itemId, long baseRevision, string[] tags, bool v2, string[]? durableBase = null)
     {
         ValidateOwner(owner);
         if (operationId == Guid.Empty || itemId == Guid.Empty || baseRevision < 1)
             throw new ArgumentException("Invalid update.");
         var localJson = EncodeTags(tags);
         var local = DecodeTags(localJson);
-        var fingerprint = Fingerprint($"{(v2 ? "update-v2" : "update")}\n{itemId:D}\n{baseRevision}\n{localJson}");
+        var baseJson = durableBase is null ? null : EncodeTags(durableBase);
+        var fingerprint = Fingerprint($"{(baseJson is not null ? "update-v2-durable" : v2 ? "update-v2" : "update")}\n{itemId:D}\n{baseRevision}\n{(baseJson is null ? "" : baseJson + "\n")}{localJson}");
         var item = itemId.ToString("D");
         var operation = operationId.ToString("D");
         using var tx = _db.BeginTransaction();
@@ -532,6 +543,7 @@ public sealed class LibraryStore : IDisposable
             if (prior.ExecuteScalar() is not null)
                 throw new InvalidOperationException("Operation id was already used with different content.");
         long currentRevision;
+        long? tombstoneRevision;
         string[] current;
         using (var query = Command(tx, """
             SELECT i.Revision, i.Tags, t.Revision FROM Items i
@@ -543,7 +555,8 @@ public sealed class LibraryStore : IDisposable
         {
             if (!reader.Read())
                 throw new KeyNotFoundException("Item not found.");
-            if (!reader.IsDBNull(2))
+            tombstoneRevision = reader.IsDBNull(2) ? null : reader.GetInt64(2);
+            if (tombstoneRevision is not null && baseJson is null)
                 throw new InvalidOperationException("Cannot update a deleted item.");
             currentRevision = reader.GetInt64(0);
             current = DecodeTags(reader.GetString(1));
@@ -556,6 +569,16 @@ public sealed class LibraryStore : IDisposable
             if (value is null)
                 throw new InvalidOperationException("Base revision is unavailable.");
             baseline = DecodeTags(value);
+        }
+        if (baseJson is not null && !StringComparer.Ordinal.Equals(baseJson, EncodeTags(baseline)))
+            throw new InvalidOperationException("Supplied base does not match the stored revision.");
+        if (tombstoneRevision is not null)
+        {
+            var deleted = new TagUpdateResult("deleted", tombstoneRevision.Value, baseline, local, [], []);
+            Execute(tx, "INSERT INTO AppliedOperations (Owner, OperationId, ItemId, Fingerprint, Result) VALUES ($owner, $op, $item, $fingerprint, $result)",
+                ("$owner", owner), ("$op", operation), ("$item", item), ("$fingerprint", fingerprint), ("$result", JsonSerializer.Serialize(deleted)));
+            tx.Commit();
+            return deleted;
         }
 
         TagUpdateResult result;
@@ -577,6 +600,12 @@ public sealed class LibraryStore : IDisposable
                     Execute(tx, "INSERT INTO Revisions (Owner, ItemId, Revision, Tags) VALUES ($owner, $item, $revision, $tags)",
                         ("$owner", owner), ("$item", item), ("$revision", currentRevision), ("$tags", mergedJson));
                     BumpVersion(tx, owner);
+                }
+                else
+                {
+                    // Set equality ignores casing; a no-op must report the
+                    // spelling actually stored for this revision.
+                    merged = current;
                 }
                 result = new("applied", currentRevision, baseline, local, current, merged);
             }
