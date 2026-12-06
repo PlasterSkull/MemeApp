@@ -1,0 +1,117 @@
+using System.Text.Json;
+
+namespace MemeApp.Sync;
+
+/// <summary>
+/// A non-destructive, local import intent journal. Create an intent before opening an
+/// ephemeral source. This type does not import, resume, or remove anything by itself.
+/// A journal directory must have a single owning application and be access-controlled.
+/// </summary>
+public sealed class ImportJournal(string root)
+{
+    private readonly string _root = Path.GetFullPath(root);
+
+    public async Task<Guid> Begin(ImportIntent intent, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(intent);
+        Directory.CreateDirectory(_root);
+        var id = Guid.NewGuid();
+        var directory = DirectoryFor(id);
+        Directory.CreateDirectory(directory);
+        // CreateNew avoids overwriting anything even in the event of an ID collision.
+        await using var file = new FileStream(Path.Combine(directory, "intent.json"), FileMode.CreateNew,
+            FileAccess.Write, FileShare.Read, 4096, FileOptions.Asynchronous);
+        await JsonSerializer.SerializeAsync(file, intent, cancellationToken: cancellationToken);
+        await file.FlushAsync(cancellationToken);
+        file.Flush(flushToDisk: true);
+        return id;
+    }
+
+    /// <summary>
+    /// Copies source into the journal. A failed or interrupted copy remains as an
+    /// incomplete artifact and is never automatically overwritten or deleted.
+    /// Only call after Begin has returned successfully.
+    /// </summary>
+    public async Task Stage(Guid id, Stream source, long maxBytes, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentOutOfRangeException.ThrowIfNegative(maxBytes);
+        var directory = DirectoryFor(id);
+        if (!File.Exists(Path.Combine(directory, "intent.json")))
+            throw new InvalidOperationException("Import intent is missing.");
+
+        var stagePath = Path.Combine(directory, "content.stage");
+        await using (var file = new FileStream(stagePath, FileMode.CreateNew, FileAccess.Write,
+            FileShare.Read, 81920, FileOptions.Asynchronous))
+        {
+            var buffer = new byte[81920];
+            long written = 0;
+            while (true)
+            {
+                var remaining = maxBytes - written;
+                var readSize = remaining < buffer.Length ? (int)remaining + 1 : buffer.Length;
+                var count = await source.ReadAsync(buffer.AsMemory(0, readSize), cancellationToken);
+                if (count == 0)
+                    break;
+                if (count > remaining)
+                {
+                    if (remaining > 0)
+                        await file.WriteAsync(buffer.AsMemory(0, (int)remaining), cancellationToken);
+                    throw new IOException($"Import exceeds the {maxBytes}-byte staging limit.");
+                }
+                await file.WriteAsync(buffer.AsMemory(0, count), cancellationToken);
+                written += count;
+            }
+            await file.FlushAsync(cancellationToken);
+            file.Flush(flushToDisk: true);
+        }
+
+        // A marker is published only after the staging stream has closed successfully.
+        await using var marker = new FileStream(Path.Combine(directory, "staged"), FileMode.CreateNew,
+            FileAccess.Write, FileShare.Read);
+        marker.Flush(flushToDisk: true);
+    }
+
+    /// <summary>Returns every directory, including corrupt and orphaned artifacts, without modifying it.</summary>
+    public IReadOnlyList<ImportJournalEntry> Inspect()
+    {
+        if (!Directory.Exists(_root))
+            return [];
+
+        var entries = new List<ImportJournalEntry>();
+        foreach (var directory in Directory.EnumerateDirectories(_root))
+        {
+            ImportIntent? intent = null;
+            string? error = null;
+            try
+            {
+                intent = JsonSerializer.Deserialize<ImportIntent>(File.ReadAllText(Path.Combine(directory, "intent.json")));
+                if (intent is null)
+                    error = "Intent is empty.";
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+            {
+                error = e.Message;
+            }
+
+            var stagePath = Path.Combine(directory, "content.stage");
+            var hasContent = File.Exists(stagePath);
+            entries.Add(new ImportJournalEntry(directory, intent, error, hasContent,
+                hasContent && File.Exists(Path.Combine(directory, "staged"))));
+        }
+        return entries;
+    }
+
+    private string DirectoryFor(Guid id)
+    {
+        if (id == Guid.Empty)
+            throw new ArgumentException("An import ID is required.", nameof(id));
+        return Path.Combine(_root, id.ToString("N"));
+    }
+}
+
+/// <param name="Metadata">Application-owned metadata needed to reconstruct the import.</param>
+public sealed record ImportIntent(string SourceKind, string? DisplayName, Dictionary<string, string> Metadata);
+
+/// <param name="IsStaged">The complete-copy marker exists; consumers must still validate content.</param>
+public sealed record ImportJournalEntry(string Directory, ImportIntent? Intent, string? Error, bool HasContent, bool IsStaged);
