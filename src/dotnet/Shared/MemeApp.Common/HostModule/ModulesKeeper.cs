@@ -18,6 +18,7 @@ public sealed class ModulesKeeper
     }
 
     public static ModulesKeeper Create<TRootModule>(
+        IHostApplicationBuilder hostBuilder,
         IServiceCollection services,
         IConfiguration configuration,
         IHostEnvironment hostEnvironment,
@@ -27,6 +28,7 @@ public sealed class ModulesKeeper
         var ordered = TopologicalSort(typeof(TRootModule));
         var context = new ModuleContext
         {
+            HostBuilder = hostBuilder,
             Services = services,
             Configuration = configuration,
             HostEnvironment = hostEnvironment,

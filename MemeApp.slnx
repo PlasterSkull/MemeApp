@@ -55,7 +55,7 @@
   <Folder Name="/src/" />
   <Folder Name="/src/dotnet/" />
   <Folder Name="/src/dotnet/Apps/">
-    <Project Path="D:/Repositories/MemeApp/src/dotnet/Apps/MemeApp.Apps.UI.Core/MemeApp.Apps.UI.Core.csproj" Id="cfde57b6-468a-4980-ab9f-434d8fcf36e9" />
+    <Project Path="src/dotnet/Apps/MemeApp.Apps.UI.Core/MemeApp.Apps.UI.Core.csproj" Id="cfde57b6-468a-4980-ab9f-434d8fcf36e9" />
     <Project Path="src/dotnet/Apps/MemeApp.Apps.ServerHost/MemeApp.Apps.ServerHost.csproj" />
     <Project Path="src/dotnet/Apps/MemeApp.Apps.ServiceDefaults/MemeApp.Apps.ServiceDefaults.csproj" Id="9f861941-eec3-4cd5-8a57-4d3217c403b8" />
     <Project Path="src/dotnet/Apps/MemeApp.Apps.SystemHost/MemeApp.Apps.SystemHost.csproj" Id="11dd05dd-cdb7-4a47-97d5-48f7b1bdb9c5" />
@@ -75,7 +75,7 @@
     <Project Path="src/dotnet/Infrastructure/MediaStorage/MemeApp.Infrastructure.MediaStorage/MemeApp.Infrastructure.MediaStorage.csproj" Id="3dd447a2-e11a-4532-89fa-478b2e1eda97" />
   </Folder>
   <Folder Name="/src/dotnet/Shared/">
-    <Project Path="D:/Repositories/MemeApp/src/dotnet/Shared/MemeApp.Common/MemeApp.Common.csproj" />
+    <Project Path="src/dotnet/Shared/MemeApp.Common/MemeApp.Common.csproj" />
   </Folder>
   <Folder Name="/_/">
     <File Path=".editorconfig" />

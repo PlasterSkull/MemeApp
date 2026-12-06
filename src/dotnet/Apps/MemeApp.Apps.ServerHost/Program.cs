@@ -7,8 +7,6 @@ builder.Services.AddRazorComponents()
 
 var app = builder.Build();
 
-app.MapDefaultEndpoints();
-
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())
 {
@@ -22,7 +20,7 @@ app.UseHttpsRedirection();
 app.UseAntiforgery();
 
 app.MapStaticAssets();
-app.MapRazorComponents<Server>()
+app.MapRazorComponents<MemeApp.Apps.ServerHost.ServerRootComponent>()
     .AddInteractiveServerRenderMode();
 
 app.Run();

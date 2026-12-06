@@ -79,7 +79,7 @@ internal class MemeBackendService(
             Description = command.Description,
             ContentType = command.ContentType,
             IsDraft = command.IsDraft,
-            CreatedAt = DateTimeOffset.UtcNow,
+            CreatedAt = DateTime.UtcNow,
         };
         dbContext.Memes.Add(entity);
         await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
