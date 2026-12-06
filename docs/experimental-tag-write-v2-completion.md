@@ -61,12 +61,19 @@ or resurrect an item. Reconcile subsequent local edits against the submitted
 value, preserving an explicit conflict if reconciliation is ambiguous. A stale
 response is recorded but not applied when a newer observation or tombstone is
 present: the application returns `blocked` and retains pending, receipt and
-local edits for explicit reconciliation. The first reconciliation stage can
+local edits for explicit reconciliation. The reconciliation stage can
 inspect and durably checkpoint the item, observation, tombstone, pending,
 receipts, conflicts and active delete using a whole-snapshot CAS. Reusing the
 checkpoint ID with identical evidence is idempotent; changed evidence is
 rejected. Capturing evidence does not make or apply a reconciliation decision.
-The later explicit decision and application stages are not implemented.
+For a blocked receipt with a newer live observation, a separate internal
+manual decision records the user's chosen tags and applies them only after a
+transactional recheck. Old local values, observed values and receipt remain
+in the checkpoint and history. The pending operation and marker are deliberately
+retained, not physically deleted; retransmission and ordinary receipt
+application are blocked after a manual choice. An outbox-retirement stage and
+subsequent publication of the chosen value are not implemented. A tombstone
+fails closed; no restore or deletion is inferred.
 Deleted results retain local edits and install the tombstone. V2 conflict
 resolution requires the caller's expected local tags and rejects a newer
 observation.
@@ -78,13 +85,19 @@ cloning a database is not independent replica provisioning. Legacy checkpoints
 without identity are retained as historical evidence but cannot be replayed as
 bound checkpoints. No implicit rebinding or history rewrite occurs.
 
-The checkpoint CAS compares values, not a monotonic state version: a change
-followed by restoration of the same values (ABA) is not detectable. A successful
-duplicate only proves the same evidence was durably captured, **not** that it
-is still fresh. Snapshot metadata is not an exhaustive representation of all
-replica or server state. Any future decision must revalidate identity and all
-relevant current state in the same transaction as its mutation, and must not
-rely on a checkpoint alone as authorization or freshness proof.
+New checkpoints also carry a durable database-wide mutation version maintained
+by triggers on replica state tables, detecting tracked ABA changes; this is
+conservative and unrelated changes may invalidate a decision. Older checkpoints
+without a version remain evidence but cannot authorize a manual choice. A
+retry of an identity-bearing pre-version checkpoint compares the old evidence
+semantically without rewriting it; a different snapshot is still rejected.
+Such a retry does not upgrade the checkpoint's authority. A
+successful duplicate only proves the same evidence or decision was durably
+captured, **not** that it is still fresh. Snapshot metadata is not an exhaustive
+representation of all replica or server state. Manual application revalidates
+identity, version and relevant current state in its mutation transaction. Future
+decision types must perform their own equivalent validation and must not rely
+on a checkpoint alone as authorization or freshness proof.
 
 Serialize preparation, network passes, snapshot transitions and result
 application with the existing protocol lease; transactions and uniqueness

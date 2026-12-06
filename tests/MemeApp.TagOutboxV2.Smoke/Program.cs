@@ -692,7 +692,174 @@ using (var migrated = new ReplicaStore(legacyIdentityPath, "alice"))
 }
 using (var reopened = new ReplicaStore(legacyIdentityPath, "alice"))
     Check(reopened.ReplicaId == migratedIdentity, "Migrated replica identity was not durable.");
+var unversionedPath = Path.Combine(directory, "identity-unversioned.sqlite");
+var unversionedItem = Guid.NewGuid();
+var unversionedCheckpoint = Guid.NewGuid();
+Guid unversionedReplicaId;
+using (var replica = new ReplicaStore(unversionedPath, "alice"))
+{
+    await Snapshot(replica, new ReplicaSnapshotEntryV2(unversionedItem, 1, false, ["base"], null));
+    unversionedReplicaId = replica.ReplicaId;
+    Check(replica.CaptureTagReconciliationV2(unversionedCheckpoint, replica.InspectTagReconciliationV2(unversionedItem)),
+        "Unversioned checkpoint setup failed.");
+}
+// Synthetic checkpoint from the identity-bearing, pre-Version format.
+using (var db = new SqliteConnection($"Data Source={unversionedPath};Pooling=False"))
+{
+    db.Open();
+    using var command = db.CreateCommand();
+    command.CommandText = "UPDATE ReplicaTagReconciliationCheckpointsV2 SET Snapshot=json_remove(Snapshot, '$.Version') WHERE CheckpointId=$id";
+    command.Parameters.AddWithValue("$id", unversionedCheckpoint.ToString("D"));
+    command.ExecuteNonQuery();
+}
+using (var replica = new ReplicaStore(unversionedPath, "alice"))
+{
+    var old = replica.ReadTagReconciliationV2(unversionedCheckpoint)!;
+    Check(old.Version == 0 && old.ReplicaId == unversionedReplicaId && old.AccountId == "alice",
+        "Old checkpoint identity or default version changed.");
+    Check(replica.CaptureTagReconciliationV2(unversionedCheckpoint, old), "Old checkpoint retry failed after restart.");
+    Reject<InvalidOperationException>(() => replica.CaptureTagReconciliationV2(unversionedCheckpoint,
+        old with { Item = old.Item with { DesiredTags = ["different"] } }));
+    Reject<InvalidOperationException>(() => replica.CaptureTagReconciliationV2(unversionedCheckpoint, old with { Version = 1 }));
+    Reject<InvalidOperationException>(() => replica.StageManualTagDecisionV2(Guid.NewGuid(), unversionedCheckpoint, ["chosen"]));
+}
+using (var replica = new ReplicaStore(unversionedPath, "alice"))
+    Check(replica.CaptureTagReconciliationV2(unversionedCheckpoint, replica.ReadTagReconciliationV2(unversionedCheckpoint)!),
+        "Old checkpoint retry failed on a second restart.");
 Console.WriteLine("V2 checkpoint identity smoke passed.");
+
+var manualServerPath = Path.Combine(directory, "manual-server.sqlite");
+var manualPath = Path.Combine(directory, "manual-replica.sqlite");
+var manualItem = Guid.NewGuid();
+Guid finalDecision;
+Guid finalCheckpoint;
+OfflineOperation manualOperation;
+using (var server = new MemeApp.Library.Server.LibraryStore(manualServerPath))
+using (var replica = new ReplicaStore(manualPath, "alice"))
+{
+    server.Create("alice", Guid.NewGuid(), manualItem, ["base"]);
+    await Snapshot(replica, new ReplicaSnapshotEntryV2(manualItem, 1, false, ["base"], null));
+    replica.Edit(manualItem, ["base", "local"]);
+    manualOperation = replica.PrepareTagWriteV2(manualItem)!;
+    var answer = server.UpdateTagsDurableV2("alice", manualOperation.Id, manualItem, 1, ["base"], ["base", "local"]);
+    replica.RecordTagWriteReceiptV2(new(answer.OperationId, answer.ItemId, answer.BaseRevision, answer.Status,
+        answer.Revision, answer.Base, answer.Local, answer.Remote, answer.Value));
+    server.UpdateTagsV2("alice", Guid.NewGuid(), manualItem, 2, ["base", "local", "remote"]);
+    await Snapshot(replica, new ReplicaSnapshotEntryV2(manualItem, 3, false, ["base", "local", "remote"], null));
+    Check(replica.ApplyTagWriteReceiptV2(manualOperation.Id) == "blocked", "Manual setup was not blocked.");
+    var original = replica.InspectTagReconciliationV2(manualItem);
+    var oldCheckpoint = Guid.NewGuid();
+    Check(replica.CaptureTagReconciliationV2(oldCheckpoint, original), "Manual checkpoint failed.");
+    replica.Edit(manualItem, ["temporary"]);
+    replica.Edit(manualItem, ["base", "local"]); // ABA: values restored, version must differ.
+    Check(!replica.StageManualTagDecisionV2(Guid.NewGuid(), oldCheckpoint, ["base", "local", "remote"]),
+        "ABA checkpoint accepted for a new decision.");
+    var current = replica.InspectTagReconciliationV2(manualItem);
+    var checkpoint = Guid.NewGuid();
+    Check(replica.CaptureTagReconciliationV2(checkpoint, current), "Fresh manual checkpoint failed.");
+    var decision = Guid.NewGuid();
+    Check(replica.StageManualTagDecisionV2(decision, checkpoint, ["base", "local", "remote"]), "Manual staging failed.");
+    Check(replica.StageManualTagDecisionV2(decision, checkpoint, ["base", "local", "remote"]), "Staging retry failed.");
+    Reject<InvalidOperationException>(() => replica.StageManualTagDecisionV2(decision, checkpoint, ["different"]));
+    replica.Edit(manualItem, ["base", "late", "local"]);
+    Check(!replica.ApplyManualTagDecisionV2(decision) && replica.Read(manualItem)!.DesiredTags.Contains("late"),
+        "Stale decision lost a later local edit.");
+    finalCheckpoint = Guid.NewGuid();
+    var finalSnapshot = replica.InspectTagReconciliationV2(manualItem);
+    Check(replica.CaptureTagReconciliationV2(finalCheckpoint, finalSnapshot), "Final manual checkpoint failed.");
+    finalDecision = Guid.NewGuid();
+    Check(replica.StageManualTagDecisionV2(finalDecision, finalCheckpoint, ["base", "late", "local", "remote"]),
+        "Final decision staging failed.");
+}
+using (var replica = new ReplicaStore(manualPath, "alice"))
+{
+    Check(replica.ReadManualTagDecisionV2(finalDecision) is not null, "Manual decision did not survive restart.");
+    Check(replica.ApplyManualTagDecisionV2(finalDecision) && replica.ApplyManualTagDecisionV2(finalDecision),
+        "Manual application or retry failed.");
+    var manualItemState = replica.Read(manualItem)!;
+    Check(manualItemState.ServerRevision == 3 && manualItemState.ServerTags.ToHashSet().SetEquals(["base", "local", "remote"]) &&
+        manualItemState.DesiredTags.ToHashSet().SetEquals(["base", "late", "local", "remote"]),
+        "Manual choice applied incorrect state.");
+    var retained = replica.InspectTagReconciliationV2(manualItem);
+    Check(retained.Pending == manualOperation && retained.Receipts.Any(x => x.OperationId == manualOperation.Id) &&
+        replica.ReadTagReconciliationV2(finalCheckpoint)!.Item.DesiredTags.Contains("late"),
+        "Manual application discarded evidence or pending.");
+    Reject<InvalidOperationException>(() => replica.PrepareTagWriteV2(manualItem));
+    Check(replica.ApplyTagWriteReceiptV2(manualOperation.Id) == "blocked", "Old receipt could overwrite manual choice.");
+    replica.Edit(manualItem, ["after"]);
+    Check(replica.ApplyManualTagDecisionV2(finalDecision) && replica.Read(manualItem)!.DesiredTags.Contains("after"),
+        "Duplicate manual application overwrote newer work.");
+}
+using (var replica = new ReplicaStore(latePath, "alice"))
+{
+    var tomb = replica.InspectTagReconciliationV2(lateItem);
+    var checkpoint = Guid.NewGuid();
+    Check(replica.CaptureTagReconciliationV2(checkpoint, tomb), "Tombstone decision setup failed.");
+    Reject<InvalidOperationException>(() => replica.StageManualTagDecisionV2(Guid.NewGuid(), checkpoint, ["restore"]));
+    Check(replica.PrepareTagWriteV2(lateItem) == tomb.Pending, "Tombstone decision changed pending.");
+}
+using (var other = new ReplicaStore(identityCPath, "bob"))
+{
+    Reject<InvalidOperationException>(() => other.StageManualTagDecisionV2(Guid.NewGuid(), finalCheckpoint, ["local"]));
+    Reject<InvalidOperationException>(() => other.ApplyManualTagDecisionV2(finalDecision));
+}
+var manualRacePath = Path.Combine(directory, "manual-race.sqlite");
+var manualRaceServer = Path.Combine(directory, "manual-race-server.sqlite");
+var manualRaceItem = Guid.NewGuid();
+var manualRaceDecision = Guid.NewGuid();
+using (var server = new MemeApp.Library.Server.LibraryStore(manualRaceServer))
+using (var replica = new ReplicaStore(manualRacePath, "alice"))
+{
+    server.Create("alice", Guid.NewGuid(), manualRaceItem, ["base"]);
+    await Snapshot(replica, new ReplicaSnapshotEntryV2(manualRaceItem, 1, false, ["base"], null));
+    replica.Edit(manualRaceItem, ["base", "local"]);
+    var pending = replica.PrepareTagWriteV2(manualRaceItem)!;
+    var answer = server.UpdateTagsDurableV2("alice", pending.Id, manualRaceItem, 1, ["base"], ["base", "local"]);
+    replica.RecordTagWriteReceiptV2(new(answer.OperationId, answer.ItemId, answer.BaseRevision, answer.Status,
+        answer.Revision, answer.Base, answer.Local, answer.Remote, answer.Value));
+    server.UpdateTagsV2("alice", Guid.NewGuid(), manualRaceItem, 2, ["base", "local", "remote"]);
+    await Snapshot(replica, new ReplicaSnapshotEntryV2(manualRaceItem, 3, false, ["base", "local", "remote"], null));
+    var checkpoint = Guid.NewGuid();
+    Check(replica.CaptureTagReconciliationV2(checkpoint, replica.InspectTagReconciliationV2(manualRaceItem)) &&
+        replica.StageManualTagDecisionV2(manualRaceDecision, checkpoint, ["base", "local", "remote"]),
+        "Manual race setup failed.");
+}
+using (var editor = new ReplicaStore(manualRacePath, "alice"))
+using (var applier = new ReplicaStore(manualRacePath, "alice"))
+using (var start = new ManualResetEventSlim())
+{
+    var edit = Task.Run(() => { start.Wait(); editor.Edit(manualRaceItem, ["base", "late", "local"]); });
+    var apply = Task.Run(() => { start.Wait(); return applier.ApplyManualTagDecisionV2(manualRaceDecision); });
+    start.Set();
+    await Task.WhenAll(edit, apply);
+    Check(editor.Read(manualRaceItem)!.DesiredTags.Contains("late"), "Manual decision race discarded edit.");
+    if (!apply.Result)
+        Check(editor.Read(manualRaceItem)!.ServerRevision == 1, "Failed decision partially changed base.");
+}
+var tombstoneRaceItem = Guid.NewGuid();
+using (var server = new MemeApp.Library.Server.LibraryStore(Path.Combine(directory, "manual-tombstone-server.sqlite")))
+using (var replica = new ReplicaStore(Path.Combine(directory, "manual-tombstone.sqlite"), "alice"))
+{
+    server.Create("alice", Guid.NewGuid(), tombstoneRaceItem, ["base"]);
+    await Snapshot(replica, new ReplicaSnapshotEntryV2(tombstoneRaceItem, 1, false, ["base"], null));
+    replica.Edit(tombstoneRaceItem, ["base", "local"]);
+    var pending = replica.PrepareTagWriteV2(tombstoneRaceItem)!;
+    var answer = server.UpdateTagsDurableV2("alice", pending.Id, tombstoneRaceItem, 1, ["base"], ["base", "local"]);
+    replica.RecordTagWriteReceiptV2(new(answer.OperationId, answer.ItemId, answer.BaseRevision, answer.Status,
+        answer.Revision, answer.Base, answer.Local, answer.Remote, answer.Value));
+    server.UpdateTagsV2("alice", Guid.NewGuid(), tombstoneRaceItem, 2, ["base", "local", "remote"]);
+    await Snapshot(replica, new ReplicaSnapshotEntryV2(tombstoneRaceItem, 3, false, ["base", "local", "remote"], null));
+    var checkpoint = Guid.NewGuid();
+    var decision = Guid.NewGuid();
+    Check(replica.CaptureTagReconciliationV2(checkpoint, replica.InspectTagReconciliationV2(tombstoneRaceItem)) &&
+        replica.StageManualTagDecisionV2(decision, checkpoint, ["base", "local", "remote"]), "Tombstone race setup failed.");
+    server.DeleteV2("alice", Guid.NewGuid(), tombstoneRaceItem, 3);
+    await Snapshot(replica, new ReplicaSnapshotEntryV2(tombstoneRaceItem, 4, true, null, null));
+    Check(!replica.ApplyManualTagDecisionV2(decision) && replica.PrepareTagWriteV2(tombstoneRaceItem) == pending &&
+        replica.Read(tombstoneRaceItem)!.DesiredTags.Contains("local"),
+        "Tombstone after staging lost pending, edits, or was resurrected.");
+}
+Console.WriteLine("V2 staged manual reconciliation smoke passed.");
 Console.WriteLine("V2 receipt application smoke passed.");
 
 sealed class FakeStore : ITagWriteStoreV2
