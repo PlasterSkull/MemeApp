@@ -1,0 +1,216 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using MemeApp.Sync;
+using Microsoft.Data.Sqlite;
+
+namespace MemeApp.Library.Server;
+
+// Storage layer only. owner is trusted server-authenticated identity, never an RPC argument.
+public sealed class LibraryStore : IDisposable
+{
+    private readonly SqliteConnection _db;
+
+    public LibraryStore(string path)
+    {
+        _db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+        try
+        {
+            _db.Open();
+            using var command = _db.CreateCommand();
+            command.CommandText = """
+                PRAGMA foreign_keys = ON;
+                CREATE TABLE IF NOT EXISTS Items (
+                    Owner TEXT NOT NULL, ItemId TEXT NOT NULL, Revision INTEGER NOT NULL, Tags TEXT NOT NULL,
+                    PRIMARY KEY (Owner, ItemId));
+                CREATE TABLE IF NOT EXISTS Revisions (
+                    Owner TEXT NOT NULL, ItemId TEXT NOT NULL, Revision INTEGER NOT NULL, Tags TEXT NOT NULL,
+                    PRIMARY KEY (Owner, ItemId, Revision),
+                    FOREIGN KEY (Owner, ItemId) REFERENCES Items (Owner, ItemId));
+                CREATE TABLE IF NOT EXISTS AppliedOperations (
+                    Owner TEXT NOT NULL, OperationId TEXT NOT NULL, ItemId TEXT NOT NULL, Fingerprint TEXT NOT NULL, Result TEXT NOT NULL,
+                    PRIMARY KEY (Owner, OperationId));
+                """;
+            command.ExecuteNonQuery();
+        }
+        catch
+        {
+            _db.Dispose();
+            throw;
+        }
+    }
+
+    public void Create(string owner, Guid operationId, Guid itemId, string[] tags)
+    {
+        ValidateOwner(owner);
+        if (itemId == Guid.Empty || operationId == Guid.Empty)
+            throw new ArgumentException("Item id and operation id are required.");
+        var json = EncodeTags(tags);
+        var fingerprint = Fingerprint($"create\n{itemId:D}\n{json}");
+        var op = operationId.ToString("D");
+        using var tx = _db.BeginTransaction();
+        using (var prior = Command(tx, "SELECT Fingerprint FROM AppliedOperations WHERE Owner = $owner AND OperationId = $op",
+            ("$owner", owner), ("$op", op)))
+        {
+            var existing = (string?)prior.ExecuteScalar();
+            if (existing is not null)
+            {
+                if (!StringComparer.Ordinal.Equals(existing, fingerprint))
+                    throw new InvalidOperationException("Operation id was already used with different content.");
+                tx.Commit();
+                return;
+            }
+        }
+        Execute(tx, "INSERT INTO Items (Owner, ItemId, Revision, Tags) VALUES ($owner, $item, 1, $tags)",
+            ("$owner", owner), ("$item", itemId.ToString("D")), ("$tags", json));
+        Execute(tx, "INSERT INTO Revisions (Owner, ItemId, Revision, Tags) VALUES ($owner, $item, 1, $tags)",
+            ("$owner", owner), ("$item", itemId.ToString("D")), ("$tags", json));
+        Execute(tx, "INSERT INTO AppliedOperations (Owner, OperationId, ItemId, Fingerprint, Result) VALUES ($owner, $op, $item, $fingerprint, $result)",
+            ("$owner", owner), ("$op", op), ("$item", itemId.ToString("D")), ("$fingerprint", fingerprint), ("$result", "{}"));
+        tx.Commit();
+    }
+
+    public (long Revision, string[] Tags)? Read(string owner, Guid itemId)
+    {
+        ValidateOwner(owner);
+        using var command = _db.CreateCommand();
+        command.CommandText = "SELECT Revision, Tags FROM Items WHERE Owner = $owner AND ItemId = $item";
+        command.Parameters.AddWithValue("$owner", owner);
+        command.Parameters.AddWithValue("$item", itemId.ToString("D"));
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? (reader.GetInt64(0), DecodeTags(reader.GetString(1))) : null;
+    }
+
+    // History is retained; deciding whether a conflict is resolved is left to the client for now.
+    public StoredConflict[] Conflicts(string owner)
+    {
+        ValidateOwner(owner);
+        using var command = _db.CreateCommand();
+        command.CommandText = "SELECT OperationId, ItemId, Result FROM AppliedOperations WHERE Owner = $owner";
+        command.Parameters.AddWithValue("$owner", owner);
+        using var reader = command.ExecuteReader();
+        var result = new List<StoredConflict>();
+        while (reader.Read())
+        {
+            var value = reader.GetString(2);
+            if (value == "{}")
+                continue;
+            var parsed = JsonSerializer.Deserialize<TagUpdateResult>(value) ?? throw new InvalidDataException("Invalid stored result.");
+            if (parsed.Status == "conflict")
+                result.Add(new(Guid.Parse(reader.GetString(0)), Guid.Parse(reader.GetString(1)), parsed));
+        }
+        return result.ToArray();
+    }
+
+    public TagUpdateResult UpdateTags(string owner, Guid operationId, Guid itemId, long baseRevision, string[] tags)
+    {
+        ValidateOwner(owner);
+        if (operationId == Guid.Empty || itemId == Guid.Empty || baseRevision < 1)
+            throw new ArgumentException("Invalid update.");
+        var localJson = EncodeTags(tags);
+        var local = DecodeTags(localJson);
+        var fingerprint = Fingerprint($"update\n{itemId:D}\n{baseRevision}\n{localJson}");
+        var item = itemId.ToString("D");
+        var operation = operationId.ToString("D");
+        using var tx = _db.BeginTransaction();
+        using (var prior = Command(tx, "SELECT Fingerprint, Result FROM AppliedOperations WHERE Owner = $owner AND OperationId = $op",
+            ("$owner", owner), ("$op", operation)))
+        using (var reader = prior.ExecuteReader())
+        {
+            if (reader.Read())
+            {
+                if (!StringComparer.Ordinal.Equals(reader.GetString(0), fingerprint))
+                    throw new InvalidOperationException("Operation id was already used with different content.");
+                var previous = JsonSerializer.Deserialize<TagUpdateResult>(reader.GetString(1))!;
+                reader.Close();
+                tx.Commit();
+                return previous;
+            }
+        }
+        long currentRevision;
+        string[] current;
+        using (var query = Command(tx, "SELECT Revision, Tags FROM Items WHERE Owner = $owner AND ItemId = $item",
+            ("$owner", owner), ("$item", item)))
+        using (var reader = query.ExecuteReader())
+        {
+            if (!reader.Read())
+                throw new KeyNotFoundException("Item not found.");
+            currentRevision = reader.GetInt64(0);
+            current = DecodeTags(reader.GetString(1));
+        }
+        string[] baseline;
+        using (var query = Command(tx, "SELECT Tags FROM Revisions WHERE Owner = $owner AND ItemId = $item AND Revision = $revision",
+            ("$owner", owner), ("$item", item), ("$revision", baseRevision)))
+        {
+            var value = (string?)query.ExecuteScalar();
+            if (value is null)
+                throw new InvalidOperationException("Base revision is unavailable.");
+            baseline = DecodeTags(value);
+        }
+
+        TagUpdateResult result;
+        if (MayBeConflictingRename(baseline, local, current))
+            result = new("conflict", currentRevision, baseline, local, current, []);
+        else
+        {
+            var merged = ThreeWayMerge.Tags(baseline, local, current);
+            if (!SameTags(current, merged))
+            {
+                currentRevision = checked(currentRevision + 1);
+                var mergedJson = EncodeTags(merged);
+                Execute(tx, "UPDATE Items SET Revision = $revision, Tags = $tags WHERE Owner = $owner AND ItemId = $item",
+                    ("$revision", currentRevision), ("$tags", mergedJson), ("$owner", owner), ("$item", item));
+                Execute(tx, "INSERT INTO Revisions (Owner, ItemId, Revision, Tags) VALUES ($owner, $item, $revision, $tags)",
+                    ("$owner", owner), ("$item", item), ("$revision", currentRevision), ("$tags", mergedJson));
+            }
+            result = new("applied", currentRevision, baseline, local, current, merged);
+        }
+        Execute(tx, "INSERT INTO AppliedOperations (Owner, OperationId, ItemId, Fingerprint, Result) VALUES ($owner, $op, $item, $fingerprint, $result)",
+            ("$owner", owner), ("$op", operation), ("$item", item), ("$fingerprint", fingerprint), ("$result", JsonSerializer.Serialize(result)));
+        tx.Commit();
+        return result;
+    }
+
+    private static bool MayBeConflictingRename(string[] baseline, string[] local, string[] remote)
+    {
+        var comparer = StringComparer.OrdinalIgnoreCase;
+        var removedBoth = baseline.Except(local, comparer).Intersect(baseline.Except(remote, comparer), comparer).Any();
+        var localAdded = local.Except(baseline, comparer).ToHashSet(comparer);
+        var remoteAdded = remote.Except(baseline, comparer).ToHashSet(comparer);
+        return removedBoth && localAdded.Count > 0 && remoteAdded.Count > 0 && !localAdded.SetEquals(remoteAdded);
+    }
+
+    private static bool SameTags(string[] left, string[] right) => left.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(right);
+
+    private static string EncodeTags(string[] tags)
+    {
+        ArgumentNullException.ThrowIfNull(tags);
+        if (tags.Length > 100 || tags.Any(x => x is null || x.Length > 100))
+            throw new ArgumentException("Too many tags or tag too long.", nameof(tags));
+        return JsonSerializer.Serialize(ThreeWayMerge.Tags([], tags, []));
+    }
+
+    private static string[] DecodeTags(string value) => JsonSerializer.Deserialize<string[]>(value) ?? throw new InvalidDataException("Invalid tags.");
+
+    private static string Fingerprint(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+
+    private static void ValidateOwner(string owner) => ArgumentException.ThrowIfNullOrWhiteSpace(owner);
+
+    private int Execute(SqliteTransaction tx, string sql, params (string Name, object Value)[] parameters)
+    {
+        using var command = Command(tx, sql, parameters);
+        return command.ExecuteNonQuery();
+    }
+
+    private SqliteCommand Command(SqliteTransaction tx, string sql, params (string Name, object Value)[] parameters)
+    {
+        var command = _db.CreateCommand();
+        command.Transaction = tx;
+        command.CommandText = sql;
+        foreach (var (name, value) in parameters)
+            command.Parameters.AddWithValue(name, value);
+        return command;
+    }
+
+    public void Dispose() => _db.Dispose();
+}
