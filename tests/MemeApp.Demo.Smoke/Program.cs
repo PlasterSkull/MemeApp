@@ -1,7 +1,62 @@
 using ActualLab.Fusion;
 using ActualLab.Rpc;
 using MemeApp.Demo.Contracts;
+using MemeApp.Demo.Server;
 using Microsoft.Extensions.DependencyInjection;
+
+if (args.Contains("--storage"))
+{
+    var directory = Path.Combine(Path.GetTempPath(), $"memeapp-test-{Guid.NewGuid():N}");
+    try
+    {
+        using (var store = new DemoFileStore(directory))
+        {
+            var localLibrary = new DemoLibrary(store);
+            await localLibrary.Add("test.png", "image/png", "eA==", "one,two");
+            try
+            {
+                using var second = new DemoFileStore(directory);
+                throw new Exception("Concurrent store unexpectedly opened");
+            }
+            catch (IOException)
+            {
+                Console.WriteLine("PASS: concurrent store rejected");
+            }
+        }
+        using (var store = new DemoFileStore(directory))
+        {
+            var localLibrary = new DemoLibrary(store);
+            var entries = await localLibrary.List();
+            if (entries.Length != 1 || !entries[0].Contains("test.png") || !entries[0].Contains("one,two"))
+                throw new Exception("Persistent round trip failed");
+            try
+            {
+                await localLibrary.Add("invalid.svg", "image/svg+xml", "eA==", "");
+                throw new Exception("Invalid media unexpectedly accepted");
+            }
+            catch (ArgumentException) { }
+            if ((await localLibrary.List()).Length != 1)
+                throw new Exception("Invalid media changed stored data");
+        }
+        File.WriteAllText(Path.Combine(directory, "demo-library.json"), "{bad json");
+        try
+        {
+            using var store = new DemoFileStore(directory);
+            _ = new DemoLibrary(store);
+            throw new Exception("Corrupt data unexpectedly accepted");
+        }
+        catch (System.Text.Json.JsonException) { }
+        if (File.ReadAllText(Path.Combine(directory, "demo-library.json")) != "{bad json")
+            throw new Exception("Corrupt data was overwritten");
+        Console.WriteLine("PASS: persistence, validation and corruption handling");
+    }
+    finally
+    {
+        if (Directory.Exists(directory))
+            Directory.Delete(directory, recursive: true);
+    }
+    return;
+}
 
 var services = new ServiceCollection();
 services.AddLogging();

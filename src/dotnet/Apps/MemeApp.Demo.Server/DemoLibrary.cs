@@ -7,7 +7,14 @@ namespace MemeApp.Demo.Server;
 public class DemoLibrary : IDemoLibrary
 {
     private readonly Lock _lock = new();
-    private readonly List<string> _entries = [];
+    private readonly List<string> _entries;
+    private readonly DemoFileStore? _store;
+
+    public DemoLibrary(DemoFileStore? store = null)
+    {
+        _store = store;
+        _entries = store?.Load().ToList() ?? [];
+    }
 
     public virtual Task<string[]> List(CancellationToken cancellationToken = default)
     {
@@ -29,6 +36,8 @@ public class DemoLibrary : IDemoLibrary
         {
             if (_entries.Count >= 30)
                 throw new InvalidOperationException("В демоверсии не более 30 файлов.");
+            var updated = _entries.Append(entry).ToArray();
+            _store?.Save(updated);
             _entries.Add(entry);
         }
         using (Invalidation.Begin())
