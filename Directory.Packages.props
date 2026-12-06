@@ -42,6 +42,10 @@
     <PackageVersion Include="PlasterSkull.Framework.Blazor.ServerSide" Version="$(PlasterSkullVersion)" />
   </ItemGroup>
   <ItemGroup Label="Nupkg Versions">
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.2" />
+    <PackageVersion Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.2" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.2" />
+    <PackageVersion Include="SQLitePCLRaw.lib.e_sqlite3" Version="3.53.3" />
     <PackageVersion Include="AWSSDK.S3" Version="[3.7.0,4.0.0)" />
     <PackageVersion Include="FluentValidation" Version="12.1.1" />
     <PackageVersion Include="StronglyTypedId" Version="1.0.0-beta08" />
