@@ -13,6 +13,7 @@ using MemeApp.Local.Services;
 using MemeApp.Sync;
 using MemeApp.Sync.Client;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 static void Check(bool value, string message)
@@ -71,7 +72,9 @@ try
     builder.Services.AddMemeAccounts();
     builder.Services.AddSingleton<Mailbox>();
     builder.Services.AddSingleton<IAccountMailSender>(sp => sp.GetRequiredService<Mailbox>());
-    builder.Services.AddSingleton<LocalSessions>();
+    builder.Services.AddSingleton(_ => args.Contains("--sqlite-sessions")
+        ? new LocalSessions(Path.Combine(directory, "sessions.sqlite"))
+        : new LocalSessions());
     builder.Services.AddSingleton(_ => new LibraryStore(Path.Combine(directory, "library.sqlite")));
     builder.Services.AddSingleton(_ => new ChunkedMediaStore(Path.Combine(directory, "media"), 8_000_000));
     var serverFusion = builder.Services.AddFusion(RpcServiceMode.Server);
@@ -121,6 +124,30 @@ try
         var bobMail = mailbox.Get("bob@example.test");
         Check(await bobApi.Confirm(bobMail.UserId, bobMail.Token, ct), "Bob confirmation failed");
         var bob = await bobApi.Login("bob@example.test", password, ct) ?? throw new Exception("Bob login failed");
+        // A separate account keeps lockout and rate-limit state independent of the other scenarios.
+        Check(await api.Register("locked", "locked@example.test", password, ct), "Lockout test registration failed");
+        var lockedMail = mailbox.Get("locked@example.test");
+        Check(await api.Confirm(lockedMail.UserId, lockedMail.Token, ct), "Lockout test confirmation failed");
+        var lockedSession = await api.Login("locked", password, ct) ?? throw new Exception("Lockout test login failed");
+        var lockedSession2 = await bobApi.Login("locked", password, ct) ?? throw new Exception("Second lockout test login failed");
+        var lockedItem = Guid.NewGuid();
+        await api.Create(lockedSession, Guid.NewGuid(), lockedItem, ["before"], ct);
+        for (var i = 0; i < 5; i++)
+            Check(await api.Login("locked", "wrong-password", ct) is null, "Incorrect password accepted");
+        await ExpectDenied<UnauthorizedAccessException>(() => api.WhoAmI(lockedSession, ct));
+        await ExpectDenied<UnauthorizedAccessException>(() => bobApi.Read(lockedSession2, lockedItem, ct));
+        var deniedItem = Guid.NewGuid();
+        await ExpectDenied<UnauthorizedAccessException>(() => api.Create(lockedSession, Guid.NewGuid(), deniedItem, [], ct));
+        Check(await bobApi.WhoAmI(bob, ct) == bobMail.UserId, "Lockout affected another user");
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser>>();
+            var user = await users.FindByIdAsync(lockedMail.UserId) ?? throw new Exception("Lockout test user missing");
+            Check(await users.IsLockedOutAsync(user), "Failed passwords did not cause lockout");
+            Check((await users.SetLockoutEndDateAsync(user, null)).Succeeded, "Unlock failed");
+        }
+        Check(await api.WhoAmI(lockedSession, ct) == lockedMail.UserId, "Existing session did not recover after unlock");
+        Check(await bobApi.Read(lockedSession2, deniedItem, ct) is null, "Locked-out write changed the library");
         var item = Guid.NewGuid();
         await api.Create(alice, Guid.NewGuid(), item, ["private"], ct);
         Check((await api.Read(alice, item, ct))?.Contains("private") == true, "Owner cannot read item");

@@ -45,7 +45,7 @@ public sealed class LocalSessions
             throw new UnauthorizedAccessException("Authentication required.");
         }
         var user = await users.FindByIdAsync(session.UserId);
-        if (user is null || !await users.IsEmailConfirmedAsync(user)
+        if (user is null || !await users.IsEmailConfirmedAsync(user) || await users.IsLockedOutAsync(user)
             || !StringComparer.Ordinal.Equals(await users.GetSecurityStampAsync(user), session.SecurityStamp))
             throw new UnauthorizedAccessException("Authentication required.");
         return user.Id;
