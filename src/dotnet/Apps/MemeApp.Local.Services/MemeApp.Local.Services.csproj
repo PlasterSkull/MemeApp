@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="ActualLab.Generators" PrivateAssets="all" />
+    <ProjectReference Include="../MemeApp.Local.Contracts/MemeApp.Local.Contracts.csproj" />
+    <ProjectReference Include="../../Shared/MemeApp.Accounts/MemeApp.Accounts.csproj" />
+    <ProjectReference Include="../../Shared/MemeApp.Library.Server/MemeApp.Library.Server.csproj" />
+  </ItemGroup>
+</Project>

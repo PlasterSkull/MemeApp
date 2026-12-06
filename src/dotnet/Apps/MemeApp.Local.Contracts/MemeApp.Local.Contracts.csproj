@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="ActualLab.Fusion" />
+    <PackageReference Include="MessagePack" />
+    <PackageReference Include="ActualLab.Generators" PrivateAssets="all" />
+  </ItemGroup>
+</Project>
