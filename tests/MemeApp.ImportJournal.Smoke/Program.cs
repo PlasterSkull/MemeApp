@@ -109,6 +109,47 @@ using (var replica = new ReplicaStore(replicaPath, "test-account"))
     Assert(File.ReadAllBytes(Path.Combine(journalPath, completeId.ToString("N"), "content.stage")).SequenceEqual(new byte[] { 1, 2, 3 }),
         "recovery does not alter staged bytes");
 }
+using (var replica = new ReplicaStore(Path.Combine(integrationRoot, "bitmap.sqlite"), "test-account"))
+{
+    var bitmapPath = Path.Combine(integrationRoot, "bitmap-journal");
+    var imports = new JournaledImport(new ImportJournal(bitmapPath), replica, new MediaStore(mediaPath), 4);
+    var provisional = await imports.BeginBitmap(["bitmap"]);
+    var entry = new ImportJournal(bitmapPath).Inspect().Single();
+    Assert(entry.Intent is not null && entry.Intent.DisplayName is null && entry.Intent.Metadata["version"] == "2" &&
+        entry.Intent.Metadata.ContainsKey("itemId"), "provisional intent persisted before opening");
+    try { await imports.Recover(provisional); throw new Exception("Expected incomplete rejection"); }
+    catch (InvalidOperationException) { }
+    try { await imports.SetBitmapType(provisional, "image/bmp"); throw new Exception("Expected unsupported type"); }
+    catch (ArgumentException) { }
+    await imports.SetBitmapType(provisional, "image/jpeg");
+    try { await imports.SetBitmapType(provisional, "image/png"); throw new Exception("Expected immutable type"); }
+    catch (IOException) { }
+    await imports.Stage(provisional, new MemoryStream([1, 2, 3]));
+    var item = await imports.Recover(provisional);
+    Assert(replica.ReadMedia(item)!.ContentType == "image/jpeg" && replica.ReadMedia(item)!.Name == "clipboard.jpg",
+        "detected type and name survive recovery");
+    Assert(await imports.Recover(provisional) == item, "bitmap replay is idempotent");
+
+    var missing = await imports.BeginBitmap([]);
+    await imports.Stage(missing, new MemoryStream([1]));
+    try { await imports.Recover(missing); throw new Exception("Expected missing metadata failure"); }
+    catch (FileNotFoundException) { }
+    try { await imports.SetBitmapType(missing, "image/png"); throw new Exception("Expected late metadata rejection"); }
+    catch (InvalidOperationException) { }
+
+    var broken = await imports.BeginBitmap([]);
+    await imports.SetBitmapType(broken, "image/gif");
+    try { await imports.Stage(broken, new FailingStream()); throw new Exception("Expected copy failure"); }
+    catch (IOException) { }
+    try { await imports.Recover(broken); throw new Exception("Expected incomplete rejection"); }
+    catch (InvalidOperationException) { }
+    var corruptBitmap = await imports.BeginBitmap([]);
+    await imports.SetBitmapType(corruptBitmap, "image/png");
+    await imports.Stage(corruptBitmap, new MemoryStream([1]));
+    File.WriteAllText(Path.Combine(bitmapPath, corruptBitmap.ToString("N"), "bitmap.json"), "{");
+    try { await imports.Recover(corruptBitmap); throw new Exception("Expected corrupt metadata failure"); }
+    catch (System.Text.Json.JsonException) { }
+}
 Console.WriteLine($"Import journal smoke passed; isolated artifacts retained at {root}");
 
 static void Assert(bool condition, string message)

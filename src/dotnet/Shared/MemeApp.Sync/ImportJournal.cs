@@ -72,6 +72,28 @@ public sealed class ImportJournal(string root)
         marker.Flush(flushToDisk: true);
     }
 
+    internal async Task SetBitmapMetadata(Guid id, string name, string contentType, CancellationToken cancellationToken)
+    {
+        var directory = DirectoryFor(id);
+        var intent = JsonSerializer.Deserialize<ImportIntent>(await File.ReadAllTextAsync(Path.Combine(directory, "intent.json"), cancellationToken));
+        if (intent?.SourceKind != "clipboard" || intent.DisplayName is not null ||
+            intent.Metadata is null || !intent.Metadata.TryGetValue("version", out var version) || version != "2" ||
+            File.Exists(Path.Combine(directory, "content.stage")))
+            throw new InvalidOperationException("Not an unstaged bitmap intent.");
+        await using var file = new FileStream(Path.Combine(directory, "bitmap.json"), FileMode.CreateNew,
+            FileAccess.Write, FileShare.Read, 4096, FileOptions.Asynchronous);
+        await JsonSerializer.SerializeAsync(file, new BitmapMetadata(name, contentType), cancellationToken: cancellationToken);
+        await file.FlushAsync(cancellationToken);
+        file.Flush(flushToDisk: true);
+    }
+
+    internal async Task<BitmapMetadata> ReadBitmapMetadata(Guid id, CancellationToken cancellationToken)
+    {
+        await using var file = File.OpenRead(Path.Combine(DirectoryFor(id), "bitmap.json"));
+        return await JsonSerializer.DeserializeAsync<BitmapMetadata>(file, cancellationToken: cancellationToken)
+            ?? throw new InvalidDataException("Invalid bitmap metadata.");
+    }
+
     /// <summary>Returns every directory, including corrupt and orphaned artifacts, without modifying it.</summary>
     public IReadOnlyList<ImportJournalEntry> Inspect()
     {
@@ -115,3 +137,5 @@ public sealed record ImportIntent(string SourceKind, string? DisplayName, Dictio
 
 /// <param name="IsStaged">The complete-copy marker exists; consumers must still validate content.</param>
 public sealed record ImportJournalEntry(string Directory, ImportIntent? Intent, string? Error, bool HasContent, bool IsStaged);
+
+internal sealed record BitmapMetadata(string Name, string ContentType);

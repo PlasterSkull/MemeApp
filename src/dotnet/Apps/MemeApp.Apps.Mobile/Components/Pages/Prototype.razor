@@ -421,8 +421,8 @@ else
     {
 #if WINDOWS
         var data = Windows.ApplicationModel.DataTransfer.Clipboard.GetContent();
-        var media = new MediaStore(mediaDirectory!);
-        string id;
+        var imports = Imports();
+        Guid intent;
         string name;
         string type;
         if (data.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.StorageItems))
@@ -434,24 +434,27 @@ else
             type = file.ContentType;
             if (type is not ("image/png" or "image/jpeg" or "image/gif" or "video/mp4" or "video/webm"))
                 throw new InvalidOperationException("Unsupported media.");
+            intent = await imports.Begin("clipboard", name, type, Tags(newTags), ct);
             using var native = await file.OpenReadAsync();
             using var stream = native.AsStreamForRead();
-            id = await media.Put(stream, MaxMediaBytes, ct);
+            await imports.Stage(intent, stream, ct);
         }
         else if (data.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Bitmap))
         {
+            intent = await imports.BeginBitmap(Tags(newTags), ct);
             var reference = await data.GetBitmapAsync();
             using var native = await reference.OpenReadAsync();
             type = native.ContentType;
             if (type is not ("image/png" or "image/jpeg" or "image/gif"))
                 throw new InvalidOperationException("Unsupported clipboard image.");
             name = type == "image/jpeg" ? "clipboard.jpg" : type == "image/gif" ? "clipboard.gif" : "clipboard.png";
+            await imports.SetBitmapType(intent, type, ct);
             using var stream = native.AsStreamForRead();
-            id = await media.Put(stream, MaxMediaBytes, ct);
+            await imports.Stage(intent, stream, ct);
         }
         else
             throw new InvalidOperationException("No supported clipboard media.");
-        await replica!.CreateLocal(Guid.NewGuid(), Tags(newTags), id, type, name, media, ct);
+        await imports.Recover(intent, ct);
         newTags = "";
         await Refresh();
         status = "Файл из буфера сохранён локально.";
@@ -470,10 +473,11 @@ else
         if (type is not ("image/png" or "image/jpeg" or "image/gif"))
             throw new InvalidOperationException("Unsupported clipboard image.");
         var name = type == "image/jpeg" ? "clipboard.jpg" : type == "image/gif" ? "clipboard.gif" : "clipboard.png";
-        var media = new MediaStore(mediaDirectory!);
+        var imports = Imports();
+        var intent = await imports.Begin("clipboard", name, type, Tags(newTags), ct);
         using var stream = resolver.OpenInputStream(uri) ?? throw new InvalidOperationException("Clipboard image unavailable.");
-        var id = await media.Put(stream, MaxMediaBytes, ct);
-        await replica!.CreateLocal(Guid.NewGuid(), Tags(newTags), id, type, name, media, ct);
+        await imports.Stage(intent, stream, ct);
+        await imports.Recover(intent, ct);
         newTags = "";
         await Refresh();
         status = "Изображение из буфера сохранено локально.";
