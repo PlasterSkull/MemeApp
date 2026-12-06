@@ -37,7 +37,7 @@ public sealed class MediaTransfer(ILocalLibraryApi api, string directory, long m
         return actual;
     }
 
-    public async Task Download(string token, string mediaId, CancellationToken cancellationToken = default)
+    public async Task Download(string token, string mediaId, CancellationToken cancellationToken = default, bool recoverCorrupt = false)
     {
         if (maxBytes <= 0)
             throw new ArgumentOutOfRangeException(nameof(maxBytes));
@@ -69,11 +69,16 @@ public sealed class MediaTransfer(ILocalLibraryApi api, string directory, long m
             }
             if (!StringComparer.Ordinal.Equals(Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant(), mediaId))
                 throw new InvalidDataException("Downloaded media digest mismatch.");
-            await using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous);
             var store = new MediaStore(directory);
-            var actual = await store.Put(input, maxBytes, cancellationToken);
-            if (!StringComparer.Ordinal.Equals(actual, mediaId))
-                throw new InvalidDataException("Downloaded media digest mismatch.");
+            if (recoverCorrupt)
+                await store.InstallServerCopy(mediaId, path, cancellationToken);
+            else
+            {
+                await using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous);
+                var actual = await store.Put(input, maxBytes, cancellationToken);
+                if (!StringComparer.Ordinal.Equals(actual, mediaId))
+                    throw new InvalidDataException("Downloaded media digest mismatch.");
+            }
         }
         finally
         {

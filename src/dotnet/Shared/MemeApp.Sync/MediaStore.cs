@@ -70,6 +70,37 @@ public sealed class MediaStore
             throw new InvalidDataException("Stored media is corrupt.");
     }
 
+    // Only use for an object explicitly identified by a server snapshot. The staged
+    // file must be in the same private directory, so replacement stays on one volume.
+    public async Task InstallServerCopy(string id, string stagedPath, CancellationToken cancellationToken = default)
+    {
+        var destination = PathFor(id);
+        await using (var staged = new FileStream(stagedPath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous))
+        {
+            var actual = Convert.ToHexString(await SHA256.HashDataAsync(staged, cancellationToken)).ToLowerInvariant();
+            if (!StringComparer.Ordinal.Equals(actual, id))
+                throw new InvalidDataException("Downloaded media digest mismatch.");
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!File.Exists(destination))
+        {
+            File.Move(stagedPath, destination);
+            return;
+        }
+        try
+        {
+            await Verify(id, cancellationToken);
+            return;
+        }
+        catch (InvalidDataException)
+        {
+            // Replace atomically and retain the prior bytes, even if they are corrupt.
+            cancellationToken.ThrowIfCancellationRequested();
+            var backup = Path.Combine(_directory, $".quarantine-{id}-{Guid.NewGuid():N}");
+            File.Replace(stagedPath, destination, backup);
+        }
+    }
+
     public Stream OpenRead(string id) => new FileStream(PathFor(id), FileMode.Open, FileAccess.Read, FileShare.Read);
 
     private string PathFor(string id)

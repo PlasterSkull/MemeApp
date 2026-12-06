@@ -58,6 +58,7 @@ public sealed class ReplicaDownload(ILocalLibraryApi api, ReplicaStore replica, 
                 var remoteMedia = entry.Media!;
                 try { await media.Verify(remoteMedia.MediaId, cancellationToken); }
                 catch (FileNotFoundException) { await transfer.Download(token, remoteMedia.MediaId, cancellationToken); }
+                catch (InvalidDataException) { await transfer.Download(token, remoteMedia.MediaId, cancellationToken, recoverCorrupt: true); }
             }
             var finalJson = await api.ListPage(token, "", 1, cancellationToken);
             var finalPage = JsonSerializer.Deserialize<RemotePage>(finalJson) ?? throw new InvalidDataException("Invalid library version.");
