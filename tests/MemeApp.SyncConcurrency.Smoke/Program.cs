@@ -147,7 +147,10 @@ try
     {
         db.Open();
         using var cmd = db.CreateCommand();
-        cmd.CommandText = "DELETE FROM ReplicaDeletesV2;";
+        cmd.CommandText = """
+            DELETE FROM ReplicaDeletesV2;
+            UPDATE ReplicaItems SET Revision = 2, ServerTags = '["remote"]', DesiredTags = '["remote"]';
+            """;
         cmd.ExecuteNonQuery();
     }
     ReplicaDeleteResultV2 secondOutcome;
@@ -155,7 +158,7 @@ try
     {
         deletes.RecordDeleteDecisionIntentV2(decisionId, firstOutcome.OperationId, 2, "keep");
         var op = deletes.PrepareDeleteV2(historyItem);
-        secondOutcome = new(op.OperationId, historyItem, 1, "conflict", 3, false, ["newer"]);
+        secondOutcome = new(op.OperationId, historyItem, 2, "conflict", 3, false, ["newer"]);
         deletes.CompleteDeleteV2(secondOutcome);
         deletes.CompleteDeleteV2(firstOutcome);
         try { deletes.CompleteDeleteV2(firstOutcome with { Revision = 4 }); throw new Exception("Historical mismatch accepted"); }
@@ -171,6 +174,27 @@ try
         Check(deletes.DeleteDecisionIntentsV2().Single() == new ReplicaDeleteDecisionIntentV2(decisionId, firstOutcome.OperationId, 2, "keep"),
             "Decision intent lost after restart");
     }
+    // Simulate upgrade of a database with historical outcomes but no active row
+    // and no observation tables from the newer version.
+    using (var db = new SqliteConnection($"Data Source={historyPath};Pooling=False"))
+    {
+        db.Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "DELETE FROM ReplicaDeletesV2; DROP TABLE ReplicaObservedMediaV2; DROP TABLE ReplicaObservedRemoteV2;";
+        cmd.ExecuteNonQuery();
+    }
+    using (var deletes = new ReplicaStore(historyPath, "owner"))
+    {
+        Check(deletes.ObservedRemoteV2(historyItem) is { Revision: 3, Deleted: false }, "History-only upgrade lost newer evidence");
+        deletes.Edit(historyItem, ["unsynced"]);
+        await deletes.InstallSnapshotV2Async([new(historyItem, 4, false, ["latest"], null)], allowUnsyncedWork: true);
+        try { await deletes.InstallSnapshotV2Async([new(historyItem, 3, false, ["newer"], null)], allowUnsyncedWork: true); throw new Exception("History-only stale scan accepted"); }
+        catch (InvalidDataException) { }
+        Check(deletes.ObservedRemoteV2(historyItem)!.Revision == 4 && deletes.Read(historyItem)!.DesiredTags.SequenceEqual(["unsynced"]),
+            "History-only observation or local edit lost");
+    }
+    using (var deletes = new ReplicaStore(historyPath, "owner"))
+        Check(deletes.ObservedRemoteV2(historyItem) is { Revision: 4, Deleted: false }, "History-only observation lost on restart");
     // An old process can complete an active row after the new instance opened
     // and migrated. Matching retries must repair history without reopening it.
     var oldWriterPath = Path.Combine(root, "delete-old-writer.sqlite");
@@ -203,6 +227,76 @@ try
     {
         deletes.CompleteDeleteV2(oldWriterOutcome);
         Check(deletes.DeleteResultsV2().Single().Tags.SequenceEqual(["remote"]), "Repaired history lost after restart");
+    }
+    var observedPath = Path.Combine(root, "delete-observed.sqlite");
+    var observedItem = Guid.NewGuid();
+    var anotherItem = Guid.NewGuid();
+    using (var deletes = new ReplicaStore(observedPath, "owner"))
+    {
+        await deletes.InstallSnapshotV2Async([new(observedItem, 1, false, ["base"], null), new(anotherItem, 1, false, ["other"], null)]);
+        var op = deletes.PrepareDeleteV2(observedItem);
+        deletes.Edit(observedItem, ["local"]);
+        deletes.CompleteDeleteV2(new(op.OperationId, observedItem, 1, "conflict", 2, false, ["remote"]));
+        Check(deletes.ObservedRemoteV2(observedItem)!.Revision == 2, "Conflict observation missing");
+        await deletes.InstallSnapshotV2Async([new(observedItem, 3, false, ["newer"], null)], allowUnsyncedWork: true);
+        Check(deletes.ObservedRemoteV2(observedItem)!.Tags!.SequenceEqual(["newer"]) &&
+            deletes.Read(observedItem)!.DesiredTags.SequenceEqual(["local"]), "Snapshot lost remote or local work");
+        try { await deletes.InstallSnapshotV2Async([new(observedItem, 2, false, ["remote"], null)], allowUnsyncedWork: true); throw new Exception("Stale scan accepted"); }
+        catch (InvalidDataException) { }
+        try { await deletes.InstallSnapshotV2Async([new(observedItem, 3, false, ["wrong"], null)], allowUnsyncedWork: true); throw new Exception("Changed revision accepted"); }
+        catch (InvalidDataException) { }
+        try
+        {
+            await deletes.InstallSnapshotV2Async([new(observedItem, 4, false, ["later"], null),
+                new(anotherItem, 2, true, ["invalid"], null)], allowUnsyncedWork: true);
+            throw new Exception("Malformed scan accepted");
+        }
+        catch (InvalidDataException) { }
+        Check(deletes.ObservedRemoteV2(observedItem)!.Revision == 3, "Malformed scan partially committed");
+        await deletes.InstallSnapshotV2Async([new(observedItem, 4, true, null, null)], allowUnsyncedWork: true);
+        try { await deletes.InstallSnapshotV2Async([new(observedItem, 5, false, ["revived"], null)], allowUnsyncedWork: true); throw new Exception("Resurrection accepted"); }
+        catch (InvalidDataException) { }
+        Check(deletes.ObservedRemoteV2(observedItem) is { Revision: 4, Deleted: true, Tags: null } &&
+            deletes.Read(observedItem)!.DesiredTags.SequenceEqual(["local"]), "Tombstone lost local work");
+    }
+    using (var deletes = new ReplicaStore(observedPath, "owner"))
+    {
+        Check(deletes.ObservedRemoteV2(observedItem) is { Revision: 4, Deleted: true, Tags: null } &&
+            deletes.TombstoneRevisionV2(observedItem) == 4 && deletes.Read(observedItem)!.DesiredTags.SequenceEqual(["local"]),
+            "Observed tombstone or local work lost after restart");
+    }
+    var mediaObservationPath = Path.Combine(root, "delete-observed-media.sqlite");
+    var mediaObservationItem = Guid.NewGuid();
+    var mediaObservationDir = Path.Combine(root, "observation-media");
+    Directory.CreateDirectory(mediaObservationDir);
+    var observedMediaStore = new MediaStore(mediaObservationDir);
+    var observedMediaId = await observedMediaStore.Put(new MemoryStream(new byte[] { 1, 2, 3 }), 100);
+    using (var deletes = new ReplicaStore(mediaObservationPath, "owner"))
+    {
+        await deletes.InstallSnapshotV2Async([new(mediaObservationItem, 1, false, ["base"], null)]);
+        var op = deletes.PrepareDeleteV2(mediaObservationItem);
+        deletes.CompleteDeleteV2(new(op.OperationId, mediaObservationItem, 1, "conflict", 2, false, ["remote"]));
+        await deletes.InstallSnapshotV2Async([new(mediaObservationItem, 2, false, ["remote"], null)], allowUnsyncedWork: true);
+        try
+        {
+            await deletes.InstallSnapshotV2Async([new(mediaObservationItem, 2, false, ["remote"],
+                new(mediaObservationItem, observedMediaId, "image/png", "different.png"))], observedMediaStore, 100, allowUnsyncedWork: true);
+            throw new Exception("Same revision differing media accepted");
+        }
+        catch (InvalidDataException) { }
+        Check(deletes.ReadMedia(mediaObservationItem) is null && deletes.ObservedRemoteV2(mediaObservationItem)!.Revision == 2,
+            "Rejected media scan changed state");
+    }
+    using (var deletes = new ReplicaStore(mediaObservationPath, "owner"))
+    {
+        try
+        {
+            await deletes.InstallSnapshotV2Async([new(mediaObservationItem, 2, false, ["remote"],
+                new(mediaObservationItem, observedMediaId, "image/png", "different.png"))], observedMediaStore, 100, allowUnsyncedWork: true);
+            throw new Exception("Same revision differing media accepted after restart");
+        }
+        catch (InvalidDataException) { }
+        Check(deletes.ReadMedia(mediaObservationItem) is null, "Rejected media persisted after restart");
     }
     // A later snapshot may arrive before the immutable response to an earlier
     // delete. Record the older live conflict without replacing the tombstone.

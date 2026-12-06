@@ -65,6 +65,12 @@ public sealed class ReplicaStore : IDisposable
                         DecisionId TEXT PRIMARY KEY NOT NULL, OperationId TEXT NOT NULL,
                         ExpectedRevision INTEGER NOT NULL, Choice TEXT NOT NULL,
                         FOREIGN KEY (OperationId) REFERENCES ReplicaDeleteHistoryV2(OperationId));
+                    CREATE TABLE IF NOT EXISTS ReplicaObservedRemoteV2 (
+                        ItemId TEXT PRIMARY KEY NOT NULL, Revision INTEGER NOT NULL,
+                        Deleted INTEGER NOT NULL, Tags TEXT);
+                    CREATE TABLE IF NOT EXISTS ReplicaObservedMediaV2 (
+                        ItemId TEXT NOT NULL, Revision INTEGER NOT NULL, MediaJson TEXT NOT NULL,
+                        PRIMARY KEY (ItemId, Revision));
                     """;
                 schema.ExecuteNonQuery();
             }
@@ -90,6 +96,41 @@ public sealed class ReplicaStore : IDisposable
                     OR d.ResultDeleted IS NOT h.ResultDeleted OR d.ResultTags IS NOT h.ResultTags) LIMIT 1
                 """))
                 if (mismatch.ExecuteScalar() is not null) throw new InvalidDataException("Delete history disagrees with active outcome.");
+            // Seed upgraded replicas from all durable observations. This cannot
+            // recover live snapshots that an older version previously discarded.
+            var seeds = new List<(Guid Id, long Revision, bool Deleted, string? Tags)>();
+            using (var seed = Command(tx, """
+                SELECT i.Id, i.Revision, i.ServerTags, d.ResultRevision, d.ResultDeleted, d.ResultTags, t.Revision
+                FROM ReplicaDeletesV2 d JOIN ReplicaItems i ON i.Id = d.ItemId
+                LEFT JOIN ReplicaTombstonesV2 t ON t.ItemId = i.Id
+                """))
+            using (var reader = seed.ExecuteReader())
+                while (reader.Read())
+                {
+                    var id = Guid.Parse(reader.GetString(0));
+                    seeds.Add((id, reader.GetInt64(1), false, reader.GetString(2)));
+                    if (!reader.IsDBNull(3))
+                        seeds.Add((id, reader.GetInt64(3), reader.GetInt64(4) != 0, reader.GetInt64(4) != 0 ? null : reader.GetString(5)));
+                    if (!reader.IsDBNull(6))
+                        seeds.Add((id, reader.GetInt64(6), true, null));
+                }
+            using (var historySeed = Command(tx, """
+                SELECT ItemId, ResultRevision, ResultDeleted, ResultTags FROM ReplicaDeleteHistoryV2
+                """))
+            using (var reader = historySeed.ExecuteReader())
+                while (reader.Read())
+                    seeds.Add((Guid.Parse(reader.GetString(0)), reader.GetInt64(1), reader.GetInt64(2) != 0,
+                        reader.GetInt64(2) != 0 ? null : reader.GetString(3)));
+            using (var tombstoneSeed = Command(tx, """
+                SELECT t.ItemId, t.Revision FROM ReplicaTombstonesV2 t
+                WHERE EXISTS (SELECT 1 FROM ReplicaDeleteHistoryV2 h WHERE h.ItemId = t.ItemId)
+                   OR EXISTS (SELECT 1 FROM ReplicaObservedRemoteV2 o WHERE o.ItemId = t.ItemId)
+                """))
+            using (var reader = tombstoneSeed.ExecuteReader())
+                while (reader.Read())
+                    seeds.Add((Guid.Parse(reader.GetString(0)), reader.GetInt64(1), true, null));
+            foreach (var seed in seeds.OrderBy(x => x.Id).ThenBy(x => x.Revision))
+                ObserveRemoteV2(tx, seed.Id, seed.Revision, seed.Deleted, seed.Tags, allowOlder: true);
             tx.Commit();
         }
         catch
@@ -159,6 +200,7 @@ public sealed class ReplicaStore : IDisposable
         Execute(tx, "INSERT INTO ReplicaOperationIds (Id) VALUES ($id)", ("$id", Id(result.OperationId)));
         Execute(tx, "INSERT INTO ReplicaDeletesV2 (OperationId, ItemId, BaseRevision) VALUES ($op, $item, $base)",
             ("$op", Id(result.OperationId)), ("$item", Id(itemId)), ("$base", result.BaseRevision));
+        ObserveRemoteV2(tx, itemId, item.ServerRevision, false, Encode(item.ServerTags), allowOlder: false);
         tx.Commit();
         return result;
     });
@@ -195,6 +237,8 @@ public sealed class ReplicaStore : IDisposable
                     """, ("$op", Id(result.OperationId)), ("$item", Id(result.ItemId)), ("$base", result.BaseRevision),
                     ("$status", result.Status), ("$revision", result.Revision), ("$deleted", result.Deleted ? 1 : 0), ("$tags", tags)))
                     if (active.ExecuteScalar() is not null) throw new InvalidDataException("Delete history disagrees with active outcome.");
+                if (HasDelete(tx, result.ItemId) || HasObservedRemoteV2(tx, result.ItemId))
+                    ObserveRemoteV2(tx, result.ItemId, result.Revision, result.Deleted, result.Deleted ? null : tags, allowOlder: true);
                 tx.Commit();
                 return;
             }
@@ -209,6 +253,7 @@ public sealed class ReplicaStore : IDisposable
                 (reader.GetInt64(4) != 0) != result.Deleted || reader.GetString(5) != tags)
                 throw new InvalidOperationException("Delete outcome changed.");
             reader.Close();
+            ObserveRemoteV2(tx, result.ItemId, result.Revision, result.Deleted, result.Deleted ? null : tags, allowOlder: true);
             // A legacy process may have completed the active row after this
             // instance migrated. Repair history in the same transaction.
             Execute(tx, """
@@ -240,6 +285,7 @@ public sealed class ReplicaStore : IDisposable
         }
         else if (tombstone is not null && tombstone <= result.Revision)
             throw new InvalidDataException("Live conflict disagrees with tombstone.");
+        ObserveRemoteV2(tx, result.ItemId, result.Revision, result.Deleted, result.Deleted ? null : tags, allowOlder: true);
         Execute(tx, "UPDATE ReplicaDeletesV2 SET Status = $status, ResultRevision = $revision, ResultDeleted = $deleted, ResultTags = $tags WHERE OperationId = $op",
             ("$status", result.Status), ("$revision", result.Revision), ("$deleted", result.Deleted ? 1 : 0), ("$tags", tags), ("$op", Id(result.OperationId)));
         Execute(tx, """
@@ -259,6 +305,18 @@ public sealed class ReplicaStore : IDisposable
         while (reader.Read()) result.Add(new(Guid.Parse(reader.GetString(0)), Guid.Parse(reader.GetString(1)), reader.GetInt64(2),
             reader.GetString(3), reader.GetInt64(4), reader.GetInt64(5) != 0, Decode(reader.GetString(6))));
         return result.ToArray();
+    });
+
+    public ReplicaObservedRemoteV2? ObservedRemoteV2(Guid itemId) => Locked(() =>
+    {
+        using var tx = _db.BeginTransaction();
+        using var command = Command(tx, "SELECT Revision, Deleted, Tags FROM ReplicaObservedRemoteV2 WHERE ItemId = $id", ("$id", Id(itemId)));
+        using var reader = command.ExecuteReader();
+        var result = reader.Read() ? new ReplicaObservedRemoteV2(itemId, reader.GetInt64(0), reader.GetInt64(1) != 0,
+            reader.IsDBNull(2) ? null : Decode(reader.GetString(2))) : null;
+        reader.Close();
+        tx.Commit();
+        return result;
     });
 
     // Recording an intent does not resolve a conflict, authorize a later action, or
@@ -437,6 +495,13 @@ public sealed class ReplicaStore : IDisposable
                 || (entry.Deleted && (entry.Tags is not null || entry.Media is not null))
                 || (!entry.Deleted && entry.Tags is null))
                 throw new InvalidDataException("Invalid V2 snapshot entry.");
+            if (HasDelete(tx, entry.ItemId) || HasObservedRemoteV2(tx, entry.ItemId))
+            {
+                ObserveRemoteV2(tx, entry.ItemId, entry.Revision, entry.Deleted,
+                    entry.Deleted ? null : Encode(entry.Tags!), allowOlder: false);
+                if (!entry.Deleted)
+                    ObserveMediaV2(tx, entry.ItemId, entry.Revision, entry.Media);
+            }
             var oldTombstone = Tombstone(tx, entry.ItemId);
             var item = Find(tx, entry.ItemId);
             if (entry.Deleted)
@@ -506,6 +571,69 @@ public sealed class ReplicaStore : IDisposable
                 || !Equal(Decode(reader.GetString(1)), Decode(reader.GetString(2))))
                 return true;
         return false;
+    }
+
+    // Called only inside the same transaction as the observation's source.
+    // A delayed response may be older; an installed scan must never regress.
+    private void ObserveRemoteV2(SqliteTransaction tx, Guid itemId, long revision, bool deleted, string? tags, bool allowOlder)
+    {
+        if (revision < 1 || (deleted ? tags is not null : tags is null))
+            throw new InvalidDataException("Invalid remote observation.");
+        using (var command = Command(tx, "SELECT Revision, Deleted, Tags FROM ReplicaObservedRemoteV2 WHERE ItemId = $id", ("$id", Id(itemId))))
+        using (var reader = command.ExecuteReader())
+        {
+            if (reader.Read())
+            {
+                var previousRevision = reader.GetInt64(0);
+                var previousDeleted = reader.GetInt64(1) != 0;
+                var previousTags = reader.IsDBNull(2) ? null : reader.GetString(2);
+                if ((previousDeleted && !deleted && revision >= previousRevision) ||
+                    (deleted && !previousDeleted && revision < previousRevision))
+                    throw new InvalidDataException("Remote observation would resurrect a tombstone.");
+                if (revision < previousRevision)
+                {
+                    if (!allowOlder) throw new InvalidDataException("Stale remote observation.");
+                    return;
+                }
+                if (revision == previousRevision)
+                {
+                    if (deleted != previousDeleted || (!deleted && !Equal(Decode(previousTags!), Decode(tags!))))
+                        throw new InvalidDataException("Remote revision changed content.");
+                    return;
+                }
+                if (previousDeleted)
+                    throw new InvalidDataException("Tombstone revision changed.");
+            }
+        }
+        Execute(tx, """
+            INSERT INTO ReplicaObservedRemoteV2 (ItemId, Revision, Deleted, Tags) VALUES ($id, $revision, $deleted, $tags)
+            ON CONFLICT(ItemId) DO UPDATE SET Revision = $revision, Deleted = $deleted, Tags = $tags
+            """, ("$id", Id(itemId)), ("$revision", revision), ("$deleted", deleted ? 1 : 0), ("$tags", (object?)tags ?? DBNull.Value));
+    }
+
+    private bool HasObservedRemoteV2(SqliteTransaction tx, Guid itemId)
+    {
+        using var command = Command(tx, "SELECT 1 FROM ReplicaObservedRemoteV2 WHERE ItemId = $id", ("$id", Id(itemId)));
+        return command.ExecuteScalar() is not null;
+    }
+
+    // No row means media is unknown (e.g. observed in a delete result); JSON
+    // null means a scan explicitly observed that the item has no media.
+    private void ObserveMediaV2(SqliteTransaction tx, Guid itemId, long revision, ReplicaMedia? media)
+    {
+        var json = JsonSerializer.Serialize(media);
+        using (var query = Command(tx, "SELECT MediaJson FROM ReplicaObservedMediaV2 WHERE ItemId = $id AND Revision = $revision",
+            ("$id", Id(itemId)), ("$revision", revision)))
+        {
+            var old = (string?)query.ExecuteScalar();
+            if (old is not null)
+            {
+                if (old != json) throw new InvalidDataException("Remote revision changed media.");
+                return;
+            }
+        }
+        Execute(tx, "INSERT INTO ReplicaObservedMediaV2 (ItemId, Revision, MediaJson) VALUES ($id, $revision, $media)",
+            ("$id", Id(itemId)), ("$revision", revision), ("$media", json));
     }
 
     // Caller must verify every media original first. Apply the scan atomically against current local edits.
