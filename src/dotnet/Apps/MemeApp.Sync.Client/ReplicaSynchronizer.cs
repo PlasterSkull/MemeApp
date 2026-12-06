@@ -1,15 +1,34 @@
 using System.Text.Json;
+using System.Runtime.CompilerServices;
 using MemeApp.Local.Contracts;
 using MemeApp.Sync;
 
 namespace MemeApp.Sync.Client;
 
-// Prototype synchronization pass. The caller schedules retries and handles cancellation/errors.
+// Passes on the same ReplicaStore instance are serialized, even across synchronizers.
+// Different store instances (including instances for the same file) and processes are not coordinated.
+// Direct ReplicaPublish/ReplicaDownload calls are not covered. Do not dispose the store during a pass.
+// The caller schedules retries and handles cancellation/errors.
 public sealed class ReplicaSynchronizer(ILocalLibraryApi api, ReplicaStore replica, string mediaDirectory, long maxMediaBytes)
 {
+    private static readonly ConditionalWeakTable<ReplicaStore, SemaphoreSlim> Gates = new();
     private sealed record UpdateResult(string Status, long Revision, string[] Base, string[] Local, string[] Remote, string[] Value);
 
     public async Task<bool> Synchronize(string token, CancellationToken cancellationToken = default)
+    {
+        var gate = Gates.GetValue(replica, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            return await SynchronizeCore(token, cancellationToken);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task<bool> SynchronizeCore(string token, CancellationToken cancellationToken)
     {
         await new ReplicaPublish(api, replica, mediaDirectory, maxMediaBytes).PushNew(token, cancellationToken);
         foreach (var item in replica.List())
