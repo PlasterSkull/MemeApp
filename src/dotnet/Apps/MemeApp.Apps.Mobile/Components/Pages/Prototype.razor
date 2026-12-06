@@ -77,13 +77,17 @@ else
         @foreach (var entry in entries.Where(x => TagSearch.Matches(string.Join(",", x.Tags), search)))
         {
             <article class="meme">
-                @if (entry.ContentType.StartsWith("video/", StringComparison.Ordinal))
+                @if (entry.Uri is null || unavailable.Contains(entry.Id))
                 {
-                    <video src="@entry.Uri" controls preload="metadata"></video>
+                    <p role="status">Оригинал недоступен для просмотра на этом устройстве. Метаданные сохранены.</p>
+                }
+                else if (entry.ContentType.StartsWith("video/", StringComparison.Ordinal))
+                {
+                    <video src="@entry.Uri" controls preload="metadata" @onerror="() => MarkUnavailable(entry.Id)"></video>
                 }
                 else
                 {
-                    <img src="@entry.Uri" alt="@entry.Name" />
+                    <img src="@entry.Uri" alt="@entry.Name" @onerror="() => MarkUnavailable(entry.Id)" />
                 }
                 <strong>@entry.Name</strong>
                 <div>@string.Join(", ", entry.Tags)</div>
@@ -102,7 +106,9 @@ else
 
 @code {
     private const long MaxMediaBytes = 256_000_000;
-    private sealed record DisplayEntry(Guid Id, string Name, string ContentType, string Uri, string[] Tags);
+    private sealed record DisplayEntry(Guid Id, string Name, string ContentType, string? Uri, string[] Tags);
+    private readonly HashSet<Guid> unavailable = [];
+    private void MarkUnavailable(Guid id) => unavailable.Add(id);
     private ServiceProvider? client;
     private ILocalLibraryApi? api;
     private ReplicaStore? replica;
@@ -232,8 +238,14 @@ else
         try
         {
             var folder = Path.Combine(root, "media");
-            if (!await new ReplicaSynchronizer(api, candidate, folder, MaxMediaBytes).Synchronize(signedIn, ct))
-                status = "Обнаружен конфликт; выберите вариант.";
+            var syncFailed = false;
+            try
+            {
+                if (!await new ReplicaSynchronizer(api, candidate, folder, MaxMediaBytes).Synchronize(signedIn, ct))
+                    status = "Обнаружен конфликт; выберите вариант.";
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception) { syncFailed = true; }
             replica = candidate;
             mediaDirectory = folder;
             PrototypeMediaProvider.Open(folder);
@@ -247,7 +259,8 @@ else
             }
             await Refresh();
             background ??= Background();
-            if (!replica.Conflicts().Any(x => !x.Resolved)) status = "Тестовая библиотека открыта.";
+            if (syncFailed) status = "Библиотека открыта локально; синхронизация не завершена. Повторите позже.";
+            else if (!replica.Conflicts().Any(x => !x.Resolved)) status = "Тестовая библиотека открыта.";
         }
         catch
         {
@@ -460,12 +473,24 @@ else
         foreach (var item in replica!.List())
         {
             var info = replica.ReadMedia(item.Id);
-            if (info is null) continue;
-            using var stream = media.OpenRead(info.MediaId);
-            if (stream.Length > MaxMediaBytes) throw new InvalidDataException("Media too large.");
-            next.Add(new(item.Id, info.Name, info.ContentType, PrototypeMediaProvider.Register(info.MediaId, info.ContentType), item.DesiredTags));
+            string? uri = null;
+            if (info is not null)
+            {
+                try
+                {
+                    using var stream = media.OpenRead(info.MediaId);
+                    if (stream.Length <= MaxMediaBytes)
+                        uri = PrototypeMediaProvider.Register(info.MediaId, info.ContentType);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                {
+                    // This item remains editable; do not remove or alter its local original.
+                }
+            }
+            next.Add(new(item.Id, info?.Name ?? item.Id.ToString(), info?.ContentType ?? "", uri, item.DesiredTags));
         }
         entries = next;
+        unavailable.Clear();
         return Task.CompletedTask;
     }
 

@@ -67,6 +67,7 @@ try {
     $env:TEST_IMAGE = $image
     $env:TEST_VIDEO = $video
     $env:TEST_GIF = $gif
+    $env:TEST_CLIENT_ROOT = $clientRoot
     $env:TEST_SERVER_PID = $server.Id
     $env:TEST_SERVER_EXE = $serverExe.Path
     $env:TEST_SERVER_ROOT = $serverRoot
@@ -88,7 +89,7 @@ finally {
         $server.Refresh()
         if (-not $server.HasExited) { Stop-Process -Id $server.Id -Force }
     }
-    foreach ($name in @('TEST_ACCOUNT_LINKS', 'TEST_WEBVIEW_WS', 'TEST_MAILBOX', 'TEST_IMAGE', 'TEST_VIDEO', 'TEST_GIF', 'TEST_SERVER_PID', 'TEST_SERVER_EXE', 'TEST_SERVER_ROOT', 'TEST_SERVER_PORT', 'TEST_SERVER_MODE', 'TEST_TLS_PIN', 'TEST_VERIFY_EXE', 'WEBVIEW2_USER_DATA_FOLDER', 'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS', 'MEMEAPP_TEST_ISOLATED_ROOT')) {
+    foreach ($name in @('TEST_ACCOUNT_LINKS', 'TEST_WEBVIEW_WS', 'TEST_MAILBOX', 'TEST_IMAGE', 'TEST_VIDEO', 'TEST_GIF', 'TEST_CLIENT_ROOT', 'TEST_SERVER_PID', 'TEST_SERVER_EXE', 'TEST_SERVER_ROOT', 'TEST_SERVER_PORT', 'TEST_SERVER_MODE', 'TEST_TLS_PIN', 'TEST_VERIFY_EXE', 'WEBVIEW2_USER_DATA_FOLDER', 'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS', 'MEMEAPP_TEST_ISOLATED_ROOT')) {
         Remove-Item "Env:$name" -ErrorAction SilentlyContinue
     }
     if (Test-Path $base) { Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue }

@@ -27,7 +27,14 @@ public sealed class LocalMediaWebView : BlazorWebView
             args.SetResponse(404, "Not Found");
             return;
         }
+        try
+        {
         var size = file.Length;
+        if (size < 0)
+        {
+            args.SetResponse(404, "Not Found");
+            return;
+        }
         long start = 0, end = size - 1;
         var partial = args.Headers.TryGetValue("Range", out var rangeText);
         if (partial && !TryRange(rangeText!, size, out start, out end))
@@ -49,6 +56,12 @@ public sealed class LocalMediaWebView : BlazorWebView
             headers["Content-Range"] = $"bytes {start}-{end}/{size}";
         Stream? stream = args.Method == "HEAD" ? null : new MediaSliceStream(file.CreateReadStream(), start, count);
         args.SetResponse(partial ? 206 : 200, partial ? "Partial Content" : "OK", headers, stream);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // The file may disappear or become unreadable between registration and request.
+            args.SetResponse(404, "Not Found");
+        }
     }
 
     private static bool TryRange(string value, long size, out long start, out long end)
