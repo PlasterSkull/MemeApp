@@ -96,9 +96,27 @@ try
         Check(conflict.Submitted.SequenceEqual(["a", "base", "later", "remote"])
             && conflict.Local.SequenceEqual(["a", "after-send", "base", "later", "remote"])
             && conflict.Remote.SequenceEqual(["base", "server-change"]), "Replica conflict lost data");
-        replica.Resolve(conflict.OperationId, ["chosen"]);
+        var displayed = replica.Read(replicaItem)!.DesiredTags;
+        replica.Edit(replicaItem, ["newer"]);
+        Check(!replica.TryResolve(conflict.OperationId, displayed, ["chosen"]), "Stale resolution was accepted");
+        var afterStale = replica.Read(replicaItem)!;
+        var preserved = replica.Conflicts().Single();
+        Check(afterStale.HasConflict && afterStale.ServerRevision == 2 && afterStale.DesiredTags.SequenceEqual(["newer"])
+            && !preserved.Resolved && preserved.RemoteRevision == conflict.RemoteRevision
+            && preserved.Base.SequenceEqual(conflict.Base) && preserved.Submitted.SequenceEqual(conflict.Submitted)
+            && preserved.Local.SequenceEqual(conflict.Local) && preserved.Remote.SequenceEqual(conflict.Remote),
+            "Stale resolution changed item or conflict versions");
+        Check(replica.TryResolve(conflict.OperationId, afterStale.DesiredTags, ["chosen"]), "Current resolution was rejected");
+        var resolved = replica.Conflicts().Single();
+        Check(resolved.Resolved && resolved.Base.SequenceEqual(conflict.Base)
+            && resolved.Submitted.SequenceEqual(conflict.Submitted) && resolved.Local.SequenceEqual(conflict.Local)
+            && resolved.Remote.SequenceEqual(conflict.Remote), "Resolved conflict history was lost");
         var resolution = replica.Prepare(replicaItem)!;
         Check(resolution.BaseRevision == 3 && Decode(resolution.LocalValue).SequenceEqual(["chosen"]), "Replica resolution failed");
+        replica.Conflict(replicaItem, resolution.Id, 4, ["other"]);
+        var nextConflict = replica.Conflicts().Last();
+        replica.Resolve(nextConflict.OperationId, ["legacy"]);
+        Check(replica.Read(replicaItem)!.DesiredTags.SequenceEqual(["legacy"]), "Unconditional Resolve semantics changed");
     }
     Console.WriteLine("PASS: two offline journals, server merge, conflict preservation and resolution");
 }

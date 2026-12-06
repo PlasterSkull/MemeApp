@@ -67,7 +67,10 @@ public sealed class ReplicaStore : IDisposable
     public OfflineOperation? Prepare(Guid itemId) => Locked(() => PrepareCore(itemId));
     public void Applied(Guid itemId, Guid operationId, long revision, string[] serverTags) => Locked(() => AppliedCore(itemId, operationId, revision, serverTags));
     public void Conflict(Guid itemId, Guid operationId, long remoteRevision, string[] serverTags) => Locked(() => ConflictCore(itemId, operationId, remoteRevision, serverTags));
-    public void Resolve(Guid operationId, string[] chosenTags) => Locked(() => ResolveCore(operationId, chosenTags));
+    public void Resolve(Guid operationId, string[] chosenTags) => Locked(() => ResolveCore(operationId, chosenTags, null));
+    // Returns false if the displayed local tags are stale; neither the item nor conflict is changed.
+    public bool TryResolve(Guid operationId, string[] expectedLocalTags, string[] chosenTags) =>
+        Locked(() => ResolveCore(operationId, chosenTags, expectedLocalTags ?? throw new ArgumentNullException(nameof(expectedLocalTags))));
     public ReplicaConflict[] Conflicts() => Locked(ConflictsCore);
     public ReplicaItem[] List() => Locked(ListCore);
     public ReplicaMedia? ReadMedia(Guid itemId) => Locked(() => ReadMediaCore(itemId));
@@ -314,7 +317,7 @@ public sealed class ReplicaStore : IDisposable
     }
 
     // Resolution preserves the entire conflict record and will be sent as a fresh operation.
-    private void ResolveCore(Guid operationId, string[] chosenTags)
+    private bool ResolveCore(Guid operationId, string[] chosenTags, string[]? expectedLocalTags)
     {
         var chosen = Encode(chosenTags);
         using var tx = _db.BeginTransaction();
@@ -331,10 +334,17 @@ public sealed class ReplicaStore : IDisposable
             revision = reader.GetInt64(1);
             remote = reader.GetString(2);
         }
+        if (expectedLocalTags is not null)
+        {
+            var current = Find(tx, Guid.Parse(item)) ?? throw new InvalidOperationException("Conflict item not found.");
+            if (!current.DesiredTags.SequenceEqual(expectedLocalTags, StringComparer.Ordinal))
+                return false;
+        }
         Execute(tx, "UPDATE ReplicaItems SET Revision = $rev, ServerTags = $remote, DesiredTags = $chosen, Conflict = 0 WHERE Id = $item",
             ("$rev", revision), ("$remote", remote), ("$chosen", chosen), ("$item", item));
         Execute(tx, "UPDATE ReplicaConflicts SET Resolved = 1 WHERE OperationId = $op", ("$op", Id(operationId)));
         tx.Commit();
+        return true;
     }
 
     private ReplicaConflict[] ConflictsCore()

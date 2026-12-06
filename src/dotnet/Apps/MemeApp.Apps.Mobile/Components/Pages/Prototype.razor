@@ -68,9 +68,9 @@ else
             <strong>Конфликт тегов: @(replica.ReadMedia(conflict.ItemId)?.Name ?? conflict.ItemId.ToString())</strong>
             <p>Локально: @string.Join(", ", currentLocal)</p>
             <p>На сервере: @string.Join(", ", conflict.Remote)</p>
-            <button @onclick="() => Resolve(conflict, currentLocal)" disabled="@busy">Оставить локальные</button>
-            <button @onclick="() => Resolve(conflict, conflict.Remote)" disabled="@busy">Оставить серверные</button>
-            <button @onclick="() => Resolve(conflict, currentLocal.Concat(conflict.Remote).Distinct(StringComparer.OrdinalIgnoreCase).ToArray())" disabled="@busy">Объединить</button>
+            <button @onclick="() => Resolve(conflict, currentLocal, currentLocal)" disabled="@busy">Оставить локальные</button>
+            <button @onclick="() => Resolve(conflict, currentLocal, conflict.Remote)" disabled="@busy">Оставить серверные</button>
+            <button @onclick="() => Resolve(conflict, currentLocal, currentLocal.Concat(conflict.Remote).Distinct(StringComparer.OrdinalIgnoreCase).ToArray())" disabled="@busy">Объединить</button>
         </section>
     }
     <div class="gallery">
@@ -446,11 +446,11 @@ else
         }
         finally { synchronization.Release(); }
     });
-    private Task Resolve(ReplicaConflict conflict, string[] chosen) => Run(async ct =>
+    private Task Resolve(ReplicaConflict conflict, string[] displayedLocal, string[] chosen) => Run(async ct =>
     {
-        replica!.Resolve(conflict.OperationId, chosen);
+        var resolved = replica!.TryResolve(conflict.OperationId, displayedLocal, chosen);
         await Refresh();
-        status = "Выбор сохранён локально.";
+        status = resolved ? "Выбор сохранён локально." : "Локальные теги изменились. Проверьте обновлённый конфликт и выберите снова.";
     });
 
     private Task Refresh()
