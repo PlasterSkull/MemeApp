@@ -33,6 +33,7 @@ try
     var item = Guid.NewGuid();
     var rename = Guid.NewGuid();
     var addedOffline = Guid.NewGuid();
+    var incomplete = Guid.NewGuid();
     var bytes = RandomNumberGenerator.GetBytes(200_000);
     "GIF89a"u8.CopyTo(bytes); // Signature only; this fixture is not a decodable GIF.
     string mediaId;
@@ -54,9 +55,14 @@ try
         await api.AttachMedia(token, Guid.NewGuid(), item, mediaId, "image/gif", "sample.gif", ct);
         await api.Create(token, Guid.NewGuid(), rename, ["old"], ct);
         await api.AttachMedia(token, Guid.NewGuid(), rename, mediaId, "image/gif", "rename.gif", ct);
+        await api.Create(token, Guid.NewGuid(), incomplete, ["metadata-only"], ct);
         using var replica = new ReplicaStore(localPath, "server/alice");
         await new ReplicaDownload(api, replica, localMedia, 1_000_000).Pull(token, ct);
-        Check(replica.ReadMedia(item)?.MediaId == mediaId, "Initial replica incomplete");
+        Check(replica.ReadMedia(item)?.MediaId == mediaId && replica.Read(incomplete) is null,
+            "Metadata-only item blocked or entered initial replica");
+        await api.AttachMedia(token, Guid.NewGuid(), incomplete, mediaId, "image/gif", "attached.gif", ct);
+        await new ReplicaDownload(api, replica, localMedia, 1_000_000).Pull(token, ct);
+        Check(replica.ReadMedia(incomplete)?.MediaId == mediaId, "Attached item did not enter replica");
         using var second = new ReplicaStore(secondPath, "server/alice");
         await new ReplicaDownload(api, second, secondMedia, 1_000_000).Pull(token, ct);
     }
@@ -93,7 +99,7 @@ try
         var itemJson = await api.Read(token, item, ct);
         Check(itemJson?.Contains("offline-a") == true && itemJson.Contains("offline-b"), "Independent offline edits not merged");
         Check((await api.Read(token, addedOffline, ct))?.Contains("new-offline") == true, "Offline creation not uploaded");
-        Check(JsonDocument.Parse(await api.List(token, ct)).RootElement.GetArrayLength() == 3, "Library count incorrect");
+        Check(JsonDocument.Parse(await api.List(token, ct)).RootElement.GetArrayLength() == 4, "Library count incorrect");
         Check(replica.NewItems().Length == 0 && replica.ReadMedia(addedOffline)?.MediaId == mediaId, "Replica publication not recorded");
         var extra = new List<Guid>();
         for (var i = 0; i < 25; i++)

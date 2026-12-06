@@ -143,6 +143,7 @@ public sealed class LibraryStore : IDisposable
         return result.ToArray();
     }
 
+    // Replica pages contain only items with media. List and Read retain metadata-only items.
     // Stable ordering, bounded response, and an owner-scoped change counter.
     // Clients must restart the scan if the version changes during the scan.
     public LibraryPage ListPage(string owner, string after, int limit)
@@ -156,14 +157,14 @@ public sealed class LibraryStore : IDisposable
             version = (long?)versionCommand.ExecuteScalar() ?? 0;
         using var command = Command(tx, """
             SELECT i.ItemId, i.Revision, i.Tags, m.MediaId, m.ContentType, m.Name
-            FROM Items i LEFT JOIN ItemMedia m ON m.Owner = i.Owner AND m.ItemId = i.ItemId
+            FROM Items i INNER JOIN ItemMedia m ON m.Owner = i.Owner AND m.ItemId = i.ItemId
             WHERE i.Owner = $owner AND i.ItemId > $after ORDER BY i.ItemId LIMIT $limit
             """, ("$owner", owner), ("$after", after.ToLowerInvariant()), ("$limit", limit + 1));
         using var reader = command.ExecuteReader();
         var result = new List<LibraryEntry>();
         while (reader.Read())
         {
-            var media = reader.IsDBNull(3) ? null : new MediaInfo(reader.GetString(3), reader.GetString(4), reader.GetString(5));
+            var media = new MediaInfo(reader.GetString(3), reader.GetString(4), reader.GetString(5));
             result.Add(new(Guid.Parse(reader.GetString(0)), reader.GetInt64(1), DecodeTags(reader.GetString(2)), media));
         }
         var more = result.Count > limit;
@@ -287,17 +288,22 @@ public sealed class LibraryStore : IDisposable
         else
         {
             var merged = ThreeWayMerge.Tags(baseline, local, current);
-            if (!SameTags(current, merged))
+            if (merged.Length > 100)
+                result = new("conflict", currentRevision, baseline, local, current, []);
+            else
             {
-                currentRevision = checked(currentRevision + 1);
-                var mergedJson = EncodeTags(merged);
-                Execute(tx, "UPDATE Items SET Revision = $revision, Tags = $tags WHERE Owner = $owner AND ItemId = $item",
-                    ("$revision", currentRevision), ("$tags", mergedJson), ("$owner", owner), ("$item", item));
-                Execute(tx, "INSERT INTO Revisions (Owner, ItemId, Revision, Tags) VALUES ($owner, $item, $revision, $tags)",
-                    ("$owner", owner), ("$item", item), ("$revision", currentRevision), ("$tags", mergedJson));
-                BumpVersion(tx, owner);
+                if (!SameTags(current, merged))
+                {
+                    currentRevision = checked(currentRevision + 1);
+                    var mergedJson = EncodeTags(merged);
+                    Execute(tx, "UPDATE Items SET Revision = $revision, Tags = $tags WHERE Owner = $owner AND ItemId = $item",
+                        ("$revision", currentRevision), ("$tags", mergedJson), ("$owner", owner), ("$item", item));
+                    Execute(tx, "INSERT INTO Revisions (Owner, ItemId, Revision, Tags) VALUES ($owner, $item, $revision, $tags)",
+                        ("$owner", owner), ("$item", item), ("$revision", currentRevision), ("$tags", mergedJson));
+                    BumpVersion(tx, owner);
+                }
+                result = new("applied", currentRevision, baseline, local, current, merged);
             }
-            result = new("applied", currentRevision, baseline, local, current, merged);
         }
         Execute(tx, "INSERT INTO AppliedOperations (Owner, OperationId, ItemId, Fingerprint, Result) VALUES ($owner, $op, $item, $fingerprint, $result)",
             ("$owner", owner), ("$op", operation), ("$item", item), ("$fingerprint", fingerprint), ("$result", JsonSerializer.Serialize(result)));

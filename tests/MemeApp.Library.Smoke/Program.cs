@@ -1,4 +1,5 @@
 using MemeApp.Library.Server;
+using MemeApp.Sync;
 
 static void Check(bool value, string message)
 {
@@ -13,6 +14,10 @@ var operation = Guid.NewGuid();
 var createOperation = Guid.NewGuid();
 var parallelItem = Guid.NewGuid();
 var deleteRenameItem = Guid.NewGuid();
+var overflowItem = Guid.NewGuid();
+var overflowOperation = Guid.NewGuid();
+var remoteTags = Enumerable.Range(0, 60).Select(i => $"remote-{i:D2}").ToArray();
+var localTags = Enumerable.Range(0, 60).Select(i => $"local-{i:D2}").ToArray();
 var mediaPath = Path.Combine(Path.GetTempPath(), $"memeapp-media-server-{Guid.NewGuid():N}");
 try
 {
@@ -22,6 +27,26 @@ try
         library.Create("alice", createOperation, item, ["base"]);
         library.Create("alice", Guid.NewGuid(), parallelItem, ["base"]);
         library.Create("alice", Guid.NewGuid(), deleteRenameItem, ["old"]);
+        var emptyPage = library.ListPage("alice", "", 1);
+        Check(emptyPage.Entries.Length == 0 && !emptyPage.HasMore && library.List("alice").Length == 3,
+            "Metadata-only items must remain readable but not enter replica pages");
+        var attach = Guid.NewGuid();
+        var mediaInfo = new MediaInfo(new string('a', 64), "image/png", "test.png");
+        library.AttachMedia("alice", attach, item, mediaInfo);
+        var attachedPage = library.ListPage("alice", "", 1);
+        Check(attachedPage.Version > emptyPage.Version && attachedPage.Entries.Length == 1
+            && attachedPage.Entries[0].ItemId == item && attachedPage.Entries[0].Media is not null && !attachedPage.HasMore,
+            "Attaching media did not publish item and change replica version");
+        library.AttachMedia("alice", attach, item, mediaInfo);
+        Check(library.ListPage("alice", "", 1).Version == attachedPage.Version, "Attach retry changed version");
+        library.Create("alice", Guid.NewGuid(), overflowItem, []);
+        library.UpdateTags("alice", Guid.NewGuid(), overflowItem, 1, remoteTags);
+        var beforeOverflow = library.ListPage("alice", "", 1).Version;
+        var overflow = library.UpdateTags("alice", overflowOperation, overflowItem, 1, localTags);
+        Check(overflow.Status == "conflict" && overflow.Revision == 2 && overflow.Base.Length == 0
+            && overflow.Local.SequenceEqual(localTags) && overflow.Remote.SequenceEqual(remoteTags)
+            && library.ListPage("alice", "", 1).Version == beforeOverflow,
+            "Oversized merge did not produce a non-mutating conflict");
         library.UpdateTags("alice", Guid.NewGuid(), deleteRenameItem, 1, ["renamed"]);
         var deletion = library.UpdateTags("alice", Guid.NewGuid(), deleteRenameItem, 1, []);
         Check(deletion.Status == "conflict" && deletion.Local.Length == 0 && deletion.Remote.SequenceEqual(["renamed"]),
@@ -66,7 +91,16 @@ try
     {
         Check(library.Read("alice", item)!.Value.Tags.SequenceEqual(["a", "b", "base"]), "Item did not persist");
         Check(library.Read("alice", conflictItem)!.Value.Tags.SequenceEqual(["chosen"]), "Resolution did not persist");
-        Check(library.Conflicts("alice").Length == 2, "Conflict history did not persist");
+        Check(library.Conflicts("alice").Length == 3, "Conflict history did not persist");
+        var overflowReplay = library.UpdateTags("alice", overflowOperation, overflowItem, 1, localTags);
+        Check(overflowReplay.Status == "conflict" && overflowReplay.Revision == 2
+            && overflowReplay.Local.SequenceEqual(localTags) && overflowReplay.Remote.SequenceEqual(remoteTags),
+            "Oversized merge conflict did not survive restart");
+        var overflowResolution = library.UpdateTags("alice", Guid.NewGuid(), overflowItem, overflowReplay.Revision, localTags);
+        Check(overflowResolution.Status == "applied" && overflowResolution.Value.SequenceEqual(localTags),
+            "Oversized merge conflict could not be resolved");
+        Check(library.UpdateTags("alice", overflowOperation, overflowItem, 1, localTags).Status == "conflict",
+            "Resolution changed the original operation acknowledgement");
         var replay = library.UpdateTags("alice", operation, item, 1, ["base", "a"]);
         Check(replay.Revision == 2, "Acknowledgement did not survive reopen");
         library.Create("alice", createOperation, item, ["base"]);
