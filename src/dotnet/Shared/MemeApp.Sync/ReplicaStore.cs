@@ -11,6 +11,7 @@ public sealed class ReplicaStore : IDisposable
     private readonly SemaphoreSlim _syncGate = new(1, 1);
     private readonly string _protocolLockPath;
     public string AccountId { get; }
+    internal Guid ReplicaId { get; }
 
     public ReplicaStore(string path, string accountId)
     {
@@ -27,6 +28,7 @@ public sealed class ReplicaStore : IDisposable
                 schema.CommandText = """
                     PRAGMA foreign_keys = ON;
                     CREATE TABLE IF NOT EXISTS ReplicaOwner (Id TEXT NOT NULL);
+                    CREATE TABLE IF NOT EXISTS ReplicaIdentityV2 (Id INTEGER PRIMARY KEY CHECK (Id = 1), ReplicaId TEXT NOT NULL);
                     CREATE TABLE IF NOT EXISTS ReplicaState (Id INTEGER PRIMARY KEY CHECK (Id = 1), InitialSnapshotComplete INTEGER NOT NULL);
                     CREATE TABLE IF NOT EXISTS ReplicaItems (
                         Id TEXT PRIMARY KEY NOT NULL, Revision INTEGER NOT NULL, ServerTags TEXT NOT NULL,
@@ -61,6 +63,11 @@ public sealed class ReplicaStore : IDisposable
                         OperationId TEXT PRIMARY KEY NOT NULL, ItemId TEXT NOT NULL,
                         BaseRevision INTEGER NOT NULL, Status TEXT NOT NULL, Revision INTEGER NOT NULL,
                         BaseTags TEXT NOT NULL, LocalTags TEXT NOT NULL, RemoteTags TEXT NOT NULL, ValueTags TEXT NOT NULL);
+                    CREATE TABLE IF NOT EXISTS ReplicaTagWriteApplicationsV2 (
+                        OperationId TEXT PRIMARY KEY NOT NULL, ItemId TEXT NOT NULL, Outcome TEXT NOT NULL,
+                        FOREIGN KEY (OperationId) REFERENCES ReplicaTagWriteReceiptsV2(OperationId));
+                    CREATE TABLE IF NOT EXISTS ReplicaTagReconciliationCheckpointsV2 (
+                        CheckpointId TEXT PRIMARY KEY NOT NULL, ItemId TEXT NOT NULL, Snapshot TEXT NOT NULL);
                     CREATE TABLE IF NOT EXISTS ReplicaDeletesV2 (
                         OperationId TEXT PRIMARY KEY NOT NULL, ItemId TEXT NOT NULL UNIQUE,
                         BaseRevision INTEGER NOT NULL, Status TEXT, ResultRevision INTEGER,
@@ -129,6 +136,21 @@ public sealed class ReplicaStore : IDisposable
                 Execute(tx, "INSERT INTO ReplicaOwner (Id) VALUES ($owner)", ("$owner", accountId));
             else if (!StringComparer.Ordinal.Equals(accountId, existing))
                 throw new InvalidOperationException("Replica belongs to another account.");
+            // A stable identity distinguishes separately created databases even
+            // when their owner and visible content happen to be identical.
+            using (var identity = Command(tx, "SELECT ReplicaId FROM ReplicaIdentityV2 WHERE Id = 1"))
+            {
+                var stored = (string?)identity.ExecuteScalar();
+                if (stored is null)
+                {
+                    ReplicaId = Guid.NewGuid();
+                    Execute(tx, "INSERT INTO ReplicaIdentityV2 (Id, ReplicaId) VALUES (1, $id)", ("$id", Id(ReplicaId)));
+                }
+                else if (!Guid.TryParseExact(stored, "D", out var parsed) || parsed == Guid.Empty)
+                    throw new InvalidDataException("Invalid replica identity.");
+                else
+                    ReplicaId = parsed;
+            }
             // Earlier manual-support builds wrote an explicit null property on
             // ordinary decisions. Old binaries compare JSON bytes, so remove
             // only that null while retaining the decision's semantic payload.
@@ -394,6 +416,198 @@ public sealed class ReplicaStore : IDisposable
                 Decode(reader.GetString(6)), Decode(reader.GetString(7)))
             : null;
     });
+
+    // Stage 1: a value-based CAS, not a version token; an ABA change can go
+    // undetected. A duplicate means evidence is durable, not still current.
+    // The snapshot is not exhaustive: later decisions must revalidate all
+    // relevant state inside their own mutation transaction.
+    internal TagReconciliationSnapshotV2 InspectTagReconciliationV2(Guid itemId) => Locked(() =>
+    {
+        using var tx = _db.BeginTransaction();
+        var snapshot = BuildTagReconciliationSnapshotV2(tx, itemId);
+        tx.Commit();
+        return snapshot;
+    });
+
+    internal bool CaptureTagReconciliationV2(Guid checkpointId, TagReconciliationSnapshotV2 expected) => Locked(() =>
+    {
+        if (checkpointId == Guid.Empty) throw new ArgumentException("Checkpoint ID is required.", nameof(checkpointId));
+        ArgumentNullException.ThrowIfNull(expected);
+        if (expected.Item is null) throw new ArgumentException("Snapshot item is required.", nameof(expected));
+        if (!StringComparer.Ordinal.Equals(expected.AccountId, AccountId) || expected.ReplicaId != ReplicaId)
+            throw new InvalidOperationException("Checkpoint belongs to another account or replica.");
+        var payload = JsonSerializer.Serialize(expected);
+        using var tx = _db.BeginTransaction();
+        using (var prior = Command(tx, "SELECT ItemId, Snapshot FROM ReplicaTagReconciliationCheckpointsV2 WHERE CheckpointId = $id",
+            ("$id", Id(checkpointId))))
+        using (var reader = prior.ExecuteReader())
+        {
+            if (reader.Read())
+            {
+                if (reader.GetString(0) != Id(expected.Item.Id) || reader.GetString(1) != payload)
+                    throw new InvalidOperationException("Checkpoint ID already has different evidence.");
+                reader.Close();
+                tx.Commit();
+                return true;
+            }
+        }
+        var current = BuildTagReconciliationSnapshotV2(tx, expected.Item.Id);
+        if (!StringComparer.Ordinal.Equals(payload, JsonSerializer.Serialize(current))) return false;
+        Execute(tx, "INSERT INTO ReplicaOperationIds (Id) VALUES ($id)", ("$id", Id(checkpointId)));
+        Execute(tx, "INSERT INTO ReplicaTagReconciliationCheckpointsV2 (CheckpointId, ItemId, Snapshot) VALUES ($id, $item, $snapshot)",
+            ("$id", Id(checkpointId)), ("$item", Id(expected.Item.Id)), ("$snapshot", payload));
+        tx.Commit();
+        return true;
+    });
+
+    internal TagReconciliationSnapshotV2? ReadTagReconciliationV2(Guid checkpointId) => Locked(() =>
+    {
+        using var query = _db.CreateCommand();
+        query.CommandText = "SELECT Snapshot FROM ReplicaTagReconciliationCheckpointsV2 WHERE CheckpointId = $id";
+        query.Parameters.AddWithValue("$id", Id(checkpointId));
+        var json = (string?)query.ExecuteScalar();
+        return json is null ? null : JsonSerializer.Deserialize<TagReconciliationSnapshotV2>(json)
+            ?? throw new InvalidDataException("Invalid reconciliation checkpoint.");
+    });
+
+    private TagReconciliationSnapshotV2 BuildTagReconciliationSnapshotV2(SqliteTransaction tx, Guid itemId)
+    {
+        using (var mode = Command(tx, "SELECT 1 FROM ReplicaProtocolV2 WHERE Id = 1"))
+            if (mode.ExecuteScalar() is null) throw new InvalidOperationException("V2 replica required.");
+        var item = Find(tx, itemId) ?? throw new KeyNotFoundException("Replica item not found.");
+        ReplicaObservedRemoteV2? observed = null;
+        using (var command = Command(tx, """
+            SELECT o.Revision, o.Deleted, o.Tags, m.MediaJson
+            FROM ReplicaObservedRemoteV2 o LEFT JOIN ReplicaObservedMediaV2 m
+                ON m.ItemId = o.ItemId AND m.Revision = o.Revision WHERE o.ItemId = $id
+            """, ("$id", Id(itemId))))
+        using (var reader = command.ExecuteReader())
+            if (reader.Read())
+                observed = new(itemId, reader.GetInt64(0), reader.GetInt64(1) != 0,
+                    reader.IsDBNull(2) ? null : Decode(reader.GetString(2)), !reader.IsDBNull(3),
+                    reader.IsDBNull(3) ? null : JsonSerializer.Deserialize<ReplicaMedia>(reader.GetString(3)));
+        var receipts = new List<TagWriteReceiptV2>();
+        using (var command = Command(tx, """
+            SELECT OperationId, BaseRevision, Status, Revision, BaseTags, LocalTags, RemoteTags, ValueTags
+            FROM ReplicaTagWriteReceiptsV2 WHERE ItemId = $id ORDER BY OperationId
+            """, ("$id", Id(itemId))))
+        using (var reader = command.ExecuteReader())
+            while (reader.Read())
+                receipts.Add(new(Guid.Parse(reader.GetString(0)), itemId, reader.GetInt64(1), reader.GetString(2),
+                    reader.GetInt64(3), Decode(reader.GetString(4)), Decode(reader.GetString(5)),
+                    Decode(reader.GetString(6)), Decode(reader.GetString(7))));
+        var conflicts = new List<ReplicaConflict>();
+        using (var command = Command(tx, """
+            SELECT OperationId, RemoteRevision, BaseTags, SubmittedTags, LocalTags, RemoteTags, Resolved
+            FROM ReplicaConflicts WHERE ItemId = $id ORDER BY OperationId
+            """, ("$id", Id(itemId))))
+        using (var reader = command.ExecuteReader())
+            while (reader.Read())
+                conflicts.Add(new(Guid.Parse(reader.GetString(0)), itemId, reader.GetInt64(1), Decode(reader.GetString(2)),
+                    Decode(reader.GetString(3)), Decode(reader.GetString(4)), Decode(reader.GetString(5)), reader.GetInt64(6) != 0));
+        string? activeDelete;
+        using (var command = Command(tx, """
+            SELECT json_object('operationId', OperationId, 'baseRevision', BaseRevision, 'status', Status,
+                'resultRevision', ResultRevision, 'resultDeleted', ResultDeleted, 'resultTags', ResultTags)
+            FROM ReplicaDeletesV2 WHERE ItemId = $id
+            """, ("$id", Id(itemId))))
+            activeDelete = (string?)command.ExecuteScalar();
+        return new(AccountId, ReplicaId, item, observed, Tombstone(tx, itemId), Pending(tx, itemId), receipts.ToArray(), conflicts.ToArray(), activeDelete);
+    }
+
+    // Conservative application: a result superseded by a newer observation or
+    // tombstone is left pending for explicit reconciliation. No work is discarded.
+    // "blocked" is not a committed completion and can be retried.
+    internal string ApplyTagWriteReceiptV2(Guid operationId)
+    {
+        var receipt = ReadTagWriteReceiptV2(operationId) ?? throw new InvalidOperationException("Receipt not found.");
+        // Revalidate even receipts written by earlier experimental versions.
+        RecordTagWriteReceiptV2(receipt);
+        return Locked(() =>
+        {
+            using var tx = _db.BeginTransaction();
+            using (var prior = Command(tx, "SELECT Outcome FROM ReplicaTagWriteApplicationsV2 WHERE OperationId = $op", ("$op", Id(operationId))))
+            {
+                if (prior.ExecuteScalar() is string previous)
+                {
+                    tx.Commit();
+                    return previous;
+                }
+            }
+            var pending = Pending(tx, receipt.ItemId);
+            if (pending is null || pending.Id != operationId || pending.BaseRevision != receipt.BaseRevision ||
+                pending.BaseValue != Encode(receipt.Base) || pending.LocalValue != Encode(receipt.Local))
+                throw new InvalidOperationException("Receipt has no matching pending operation.");
+            using (var marker = Command(tx, "SELECT 1 FROM ReplicaTagWritesV2 WHERE OperationId = $op", ("$op", Id(operationId))))
+                if (marker.ExecuteScalar() is null) throw new InvalidOperationException("V2 tag marker not found.");
+            var item = Find(tx, receipt.ItemId) ?? throw new InvalidOperationException("Receipt item not found.");
+            if (item.HasConflict || HasDelete(tx, receipt.ItemId) ||
+                item.ServerRevision != pending.BaseRevision || !Equal(item.ServerTags, receipt.Base))
+                return "blocked";
+            var tombstone = Tombstone(tx, receipt.ItemId);
+            long observedRevision = 0;
+            bool observedDeleted = false;
+            using (var observation = Command(tx, "SELECT Revision, Deleted FROM ReplicaObservedRemoteV2 WHERE ItemId = $id",
+                ("$id", Id(receipt.ItemId))))
+            using (var reader = observation.ExecuteReader())
+                if (reader.Read()) { observedRevision = reader.GetInt64(0); observedDeleted = reader.GetInt64(1) != 0; }
+            if (observedRevision > receipt.Revision ||
+                (receipt.Status != "deleted" && (tombstone is not null || observedDeleted)))
+                return "blocked";
+
+            string outcome;
+            if (receipt.Status == "deleted")
+            {
+                if (tombstone is not null && tombstone != receipt.Revision) return "blocked";
+                ObserveRemoteV2(tx, receipt.ItemId, receipt.Revision, true, null, allowOlder: false);
+                Execute(tx, """
+                    INSERT INTO ReplicaTombstonesV2 (ItemId, Revision) VALUES ($id, $revision)
+                    ON CONFLICT(ItemId) DO UPDATE SET Revision = $revision
+                    """, ("$id", Id(receipt.ItemId)), ("$revision", receipt.Revision));
+                outcome = "deleted";
+            }
+            else
+            {
+                var serverTags = receipt.Status == "applied" ? receipt.Value : receipt.Remote;
+                ObserveRemoteV2(tx, receipt.ItemId, receipt.Revision, false, Encode(serverTags), allowOlder: false);
+                if (receipt.Status == "conflict")
+                {
+                    SaveConflict(tx, pending, receipt.Revision, receipt.Base, item.DesiredTags, serverTags);
+                    outcome = "conflict";
+                }
+                else if (PotentialRenameConflict(receipt.Local, item.DesiredTags, serverTags))
+                {
+                    SaveConflict(tx, pending, receipt.Revision, receipt.Local, item.DesiredTags, serverTags);
+                    outcome = "conflict";
+                }
+                else
+                {
+                    var desired = ThreeWayMerge.Tags(receipt.Local, item.DesiredTags, serverTags);
+                    // A merge of two valid sets may exceed the local tag limit.
+                    // Preserve it as a conflict rather than failing or losing edits.
+                    if (desired.Length > 100)
+                    {
+                        SaveConflict(tx, pending, receipt.Revision, receipt.Local, item.DesiredTags, serverTags);
+                        outcome = "conflict";
+                    }
+                    else
+                    {
+                        Execute(tx, "UPDATE ReplicaItems SET Revision = $revision, ServerTags = $remote, DesiredTags = $desired WHERE Id = $id",
+                            ("$revision", receipt.Revision), ("$remote", Encode(serverTags)), ("$desired", Encode(desired)),
+                            ("$id", Id(receipt.ItemId)));
+                        outcome = "applied";
+                    }
+                }
+            }
+            Execute(tx, "INSERT INTO ReplicaTagWriteApplicationsV2 (OperationId, ItemId, Outcome) VALUES ($op, $item, $outcome)",
+                ("$op", Id(operationId)), ("$item", Id(receipt.ItemId)), ("$outcome", outcome));
+            if (Execute(tx, "DELETE FROM ReplicaTagWritesV2 WHERE OperationId = $op", ("$op", Id(operationId))) != 1 ||
+                Execute(tx, "DELETE FROM ReplicaPending WHERE OperationId = $op", ("$op", Id(operationId))) != 1)
+                throw new InvalidOperationException("Pending operation changed during completion.");
+            tx.Commit();
+            return outcome;
+        });
+    }
 
     // Internal staging only. Existing local work must be reconciled first. Subsequent
     // edits are retained even if the request has already reached the server.
@@ -1515,6 +1729,12 @@ public sealed class ReplicaStore : IDisposable
     {
         var chosen = Encode(chosenTags);
         using var tx = _db.BeginTransaction();
+        if (expectedLocalTags is null)
+        {
+            using var mode = Command(tx, "SELECT 1 FROM ReplicaProtocolV2 WHERE Id = 1");
+            if (mode.ExecuteScalar() is not null)
+                throw new InvalidOperationException("V2 conflict resolution requires expected local tags.");
+        }
         string item;
         long revision;
         string remote;
@@ -1530,6 +1750,12 @@ public sealed class ReplicaStore : IDisposable
         }
         if (Tombstone(tx, Guid.Parse(item)) is not null)
             throw new InvalidOperationException("Cannot resolve a tag conflict against a tombstone.");
+        using (var observed = Command(tx, "SELECT Revision, Deleted, Tags FROM ReplicaObservedRemoteV2 WHERE ItemId = $item",
+            ("$item", item)))
+        using (var reader = observed.ExecuteReader())
+            if (reader.Read() && (reader.GetInt64(1) != 0 || reader.GetInt64(0) > revision ||
+                (reader.GetInt64(0) == revision && !Equal(Decode(reader.GetString(2)), Decode(remote)))))
+                throw new InvalidOperationException("Tag conflict is stale against a newer observation.");
         if (expectedLocalTags is not null)
         {
             var current = Find(tx, Guid.Parse(item)) ?? throw new InvalidOperationException("Conflict item not found.");

@@ -2,9 +2,9 @@
 
 The staged outbox is not connected to a transport and must not be used for
 production writes. The internal durable server method records a `deleted`
-outcome. The replica can now record a validated immutable receipt without
-removing pending or applying state; it has no state-application path or
-transport adapter yet. The existing public V2 server method still throws for an initial
+outcome. The replica can record a validated immutable receipt and apply
+non-superseded outcomes transactionally; there is no transport adapter yet.
+The existing public V2 server method still throws for an initial
 write to a deleted item. A generic exception is not evidence that it is safe to
 discard an uncertain operation.
 
@@ -44,11 +44,11 @@ Conflict receipts additionally require a revision newer than the base and one
 of the server's conflict predicates: an ambiguous rename or a merge exceeding
 the tag limit. Invalid responses do not consume the pending operation.
 
-## Proposed client transaction
+## Experimental client transaction
 
 The receipt primitive records a validated result in durable immutable history,
-keyed by operation ID, without changing the active outbox row. The subsequent
-application stage must reconcile that row transactionally. A byte- or
+keyed by operation ID, without changing the active outbox row. A separate
+application stage reconciles a non-superseded result transactionally. A byte- or
 semantic-identical duplicate is a no-op; a different result for the same ID is
 an error. Never remove the operation before history is committed. A `deleted`
 result is a terminal outcome for the request, **not** permission to discard
@@ -59,9 +59,32 @@ For live outcomes, compare the response against the latest durable observed
 revision and tombstone inside that transaction. Never roll back an observation
 or resurrect an item. Reconcile subsequent local edits against the submitted
 value, preserving an explicit conflict if reconciliation is ambiguous. A stale
-response must still be recorded as the outcome of its operation but must not
-replace a newer observation. A matching tombstone at a newer revision blocks
-normal live installation and requires explicit reconciliation.
+response is recorded but not applied when a newer observation or tombstone is
+present: the application returns `blocked` and retains pending, receipt and
+local edits for explicit reconciliation. The first reconciliation stage can
+inspect and durably checkpoint the item, observation, tombstone, pending,
+receipts, conflicts and active delete using a whole-snapshot CAS. Reusing the
+checkpoint ID with identical evidence is idempotent; changed evidence is
+rejected. Capturing evidence does not make or apply a reconciliation decision.
+The later explicit decision and application stages are not implemented.
+Deleted results retain local edits and install the tombstone. V2 conflict
+resolution requires the caller's expected local tags and rejects a newer
+observation.
+
+Checkpoints include the immutable account and a randomly generated, persisted
+per-database replica ID; another account or independently created replica
+cannot replay them. A byte-for-byte database copy retains the same identity:
+cloning a database is not independent replica provisioning. Legacy checkpoints
+without identity are retained as historical evidence but cannot be replayed as
+bound checkpoints. No implicit rebinding or history rewrite occurs.
+
+The checkpoint CAS compares values, not a monotonic state version: a change
+followed by restoration of the same values (ABA) is not detectable. A successful
+duplicate only proves the same evidence was durably captured, **not** that it
+is still fresh. Snapshot metadata is not an exhaustive representation of all
+replica or server state. Any future decision must revalidate identity and all
+relevant current state in the same transaction as its mutation, and must not
+rely on a checkpoint alone as authorization or freshness proof.
 
 Serialize preparation, network passes, snapshot transitions and result
 application with the existing protocol lease; transactions and uniqueness

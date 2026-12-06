@@ -429,6 +429,272 @@ using (var replica = new ReplicaStore(deletedReceiptPath, "alice"))
 }
 Console.WriteLine("V2 immutable receipt smoke passed.");
 
+var applyServerPath = Path.Combine(directory, "apply-server.sqlite");
+var applyPath = Path.Combine(directory, "apply-replica.sqlite");
+var applyItem = Guid.NewGuid();
+OfflineOperation applyOperation;
+using (var server = new MemeApp.Library.Server.LibraryStore(applyServerPath))
+using (var replica = new ReplicaStore(applyPath, "alice"))
+{
+    server.Create("alice", Guid.NewGuid(), applyItem, ["base"]);
+    await Snapshot(replica, new ReplicaSnapshotEntryV2(applyItem, 1, false, ["base"], null));
+    replica.Edit(applyItem, ["base", "submitted"]);
+    applyOperation = replica.PrepareTagWriteV2(applyItem)!;
+    replica.Edit(applyItem, ["base", "later", "submitted"]);
+    var answer = server.UpdateTagsDurableV2("alice", applyOperation.Id, applyItem, 1, ["base"], ["base", "submitted"]);
+    replica.RecordTagWriteReceiptV2(new(answer.OperationId, answer.ItemId, answer.BaseRevision, answer.Status,
+        answer.Revision, answer.Base, answer.Local, answer.Remote, answer.Value));
+}
+using (var db = new SqliteConnection($"Data Source={applyPath};Pooling=False"))
+{
+    db.Open();
+    using var command = db.CreateCommand();
+    command.CommandText = "CREATE TRIGGER FailTagCompletion BEFORE DELETE ON ReplicaPending BEGIN SELECT RAISE(ABORT, 'test failure'); END;";
+    command.ExecuteNonQuery();
+}
+using (var replica = new ReplicaStore(applyPath, "alice"))
+{
+    Reject<SqliteException>(() => replica.ApplyTagWriteReceiptV2(applyOperation.Id));
+    Check(replica.Read(applyItem)!.ServerRevision == 1 && replica.PrepareTagWriteV2(applyItem) == applyOperation &&
+        replica.ReadTagWriteReceiptV2(applyOperation.Id) is not null, "Failed completion did not roll back.");
+}
+using (var db = new SqliteConnection($"Data Source={applyPath};Pooling=False"))
+{
+    db.Open();
+    using var command = db.CreateCommand();
+    command.CommandText = "DROP TRIGGER FailTagCompletion;";
+    command.ExecuteNonQuery();
+}
+using (var left = new ReplicaStore(applyPath, "alice"))
+using (var right = new ReplicaStore(applyPath, "alice"))
+using (var start = new ManualResetEventSlim())
+{
+    var a = Task.Run(() => { start.Wait(); return left.ApplyTagWriteReceiptV2(applyOperation.Id); });
+    var b = Task.Run(() => { start.Wait(); return right.ApplyTagWriteReceiptV2(applyOperation.Id); });
+    start.Set();
+    await Task.WhenAll(a, b);
+    Check(a.Result == "applied" && b.Result == "applied", "Concurrent duplicate completion failed.");
+    var itemAfter = left.Read(applyItem)!;
+    Check(itemAfter.ServerRevision == 2 && itemAfter.DesiredTags.ToHashSet().SetEquals(["base", "submitted", "later"]),
+        "Application lost a later local edit.");
+    Check(left.ReadTagWriteReceiptV2(applyOperation.Id) is not null, "Application lost receipt.");
+}
+using (var reopened = new ReplicaStore(applyPath, "alice"))
+    Check(reopened.ApplyTagWriteReceiptV2(applyOperation.Id) == "applied", "Completion not idempotent after restart.");
+
+var applyConflictPath = Path.Combine(directory, "apply-conflict.sqlite");
+var applyConflictServer = Path.Combine(directory, "apply-conflict-server.sqlite");
+var applyConflictItem = Guid.NewGuid();
+var conflictCheckpointId = Guid.NewGuid();
+TagReconciliationSnapshotV2 conflictCheckpoint;
+using (var server = new MemeApp.Library.Server.LibraryStore(applyConflictServer))
+using (var replica = new ReplicaStore(applyConflictPath, "alice"))
+{
+    server.Create("alice", Guid.NewGuid(), applyConflictItem, ["old"]);
+    await Snapshot(replica, new ReplicaSnapshotEntryV2(applyConflictItem, 1, false, ["old"], null));
+    replica.Edit(applyConflictItem, ["local"]);
+    var pending = replica.PrepareTagWriteV2(applyConflictItem)!;
+    replica.Edit(applyConflictItem, ["later", "local"]);
+    server.UpdateTagsV2("alice", Guid.NewGuid(), applyConflictItem, 1, ["remote"]);
+    var answer = server.UpdateTagsDurableV2("alice", pending.Id, applyConflictItem, 1, ["old"], ["local"]);
+    replica.RecordTagWriteReceiptV2(new(answer.OperationId, answer.ItemId, answer.BaseRevision, answer.Status,
+        answer.Revision, answer.Base, answer.Local, answer.Remote, answer.Value));
+    Check(replica.ApplyTagWriteReceiptV2(pending.Id) == "conflict", "Conflict not applied.");
+    Check(replica.Conflicts().Single().Local.Contains("later"), "Conflict lost later edit.");
+    Reject<InvalidOperationException>(() => replica.Resolve(pending.Id, ["chosen"]));
+    Check(!replica.TryResolve(pending.Id, ["stale"], ["chosen"]), "Stale local display resolved V2 conflict.");
+    var beforeEdit = replica.InspectTagReconciliationV2(applyConflictItem);
+    replica.Edit(applyConflictItem, ["latest", "local"]);
+    Check(!replica.CaptureTagReconciliationV2(Guid.NewGuid(), beforeEdit), "Stale local checkpoint was captured.");
+    var beforeNewRemote = replica.InspectTagReconciliationV2(applyConflictItem);
+    server.UpdateTagsV2("alice", Guid.NewGuid(), applyConflictItem, 2, ["remote", "new"]);
+    await Snapshot(replica, new ReplicaSnapshotEntryV2(applyConflictItem, 3, false, ["new", "remote"], null));
+    Check(!replica.CaptureTagReconciliationV2(Guid.NewGuid(), beforeNewRemote), "Stale remote checkpoint was captured.");
+    conflictCheckpoint = replica.InspectTagReconciliationV2(applyConflictItem);
+    Check(conflictCheckpoint.Observed?.Revision == 3 && conflictCheckpoint.Conflicts.Single().Resolved == false &&
+        conflictCheckpoint.Item.DesiredTags.Contains("latest"), "Ambiguous conflict evidence was lost.");
+    Check(replica.CaptureTagReconciliationV2(conflictCheckpointId, conflictCheckpoint), "Conflict checkpoint failed.");
+    Check(replica.CaptureTagReconciliationV2(conflictCheckpointId, conflictCheckpoint), "Checkpoint retry failed.");
+    Reject<InvalidOperationException>(() => replica.CaptureTagReconciliationV2(conflictCheckpointId, beforeNewRemote));
+    Reject<InvalidOperationException>(() => replica.TryResolve(pending.Id, ["latest", "local"], ["chosen"]));
+    Check(replica.Conflicts().Single().Resolved == false, "Stale conflict resolved.");
+}
+using (var reopened = new ReplicaStore(applyConflictPath, "alice"))
+{
+    var evidence = reopened.ReadTagReconciliationV2(conflictCheckpointId)!;
+    Check(evidence.Observed?.Revision == 3 && evidence.Item.DesiredTags.Contains("latest") &&
+        evidence.Conflicts.Single().Resolved == false, "Conflict evidence did not survive restart.");
+    Check(reopened.CaptureTagReconciliationV2(conflictCheckpointId, conflictCheckpoint), "Restart checkpoint retry failed.");
+}
+var tombstoneCheckpointId = Guid.NewGuid();
+using (var replica = new ReplicaStore(latePath, "alice"))
+{
+    var op = replica.PrepareTagWriteV2(lateItem)!;
+    Check(replica.ApplyTagWriteReceiptV2(op.Id) == "blocked" && replica.PrepareTagWriteV2(lateItem) == op,
+        "Late live receipt removed pending or resurrected tombstone.");
+    var evidence = replica.InspectTagReconciliationV2(lateItem);
+    Check(evidence.TombstoneRevision is not null && evidence.Pending == op && evidence.Receipts.Single().OperationId == op.Id,
+        "Tombstone checkpoint omitted blocked evidence.");
+    Check(replica.CaptureTagReconciliationV2(tombstoneCheckpointId, evidence), "Tombstone checkpoint failed.");
+    Check(replica.PrepareTagWriteV2(lateItem) == op, "Checkpoint removed pending.");
+}
+using (var replica = new ReplicaStore(latePath, "alice"))
+{
+    var evidence = replica.ReadTagReconciliationV2(tombstoneCheckpointId)!;
+    Check(evidence.TombstoneRevision is not null && evidence.Pending is not null && evidence.Receipts.Length == 1,
+        "Tombstone checkpoint did not survive restart.");
+}
+var checkpointTombstoneItem = Guid.NewGuid();
+using (var replica = new ReplicaStore(Path.Combine(directory, "checkpoint-tombstone.sqlite"), "alice"))
+{
+    await Snapshot(replica, new ReplicaSnapshotEntryV2(checkpointTombstoneItem, 1, false, ["base"], null));
+    replica.Edit(checkpointTombstoneItem, ["local"]);
+    var pending = replica.PrepareTagWriteV2(checkpointTombstoneItem)!;
+    var live = replica.InspectTagReconciliationV2(checkpointTombstoneItem);
+    await Snapshot(replica, new ReplicaSnapshotEntryV2(checkpointTombstoneItem, 2, true, null, null));
+    Check(!replica.CaptureTagReconciliationV2(Guid.NewGuid(), live), "Pre-tombstone checkpoint passed CAS.");
+    var deleted = replica.InspectTagReconciliationV2(checkpointTombstoneItem);
+    Check(deleted.TombstoneRevision == 2 && deleted.Pending == pending &&
+        replica.CaptureTagReconciliationV2(Guid.NewGuid(), deleted), "Tombstone evidence not captured.");
+}
+using (var replica = new ReplicaStore(deletedReceiptPath, "alice"))
+{
+    var op = replica.PrepareTagWriteV2(deletedReceiptItem)!;
+    Check(replica.ApplyTagWriteReceiptV2(op.Id) == "deleted" && replica.ApplyTagWriteReceiptV2(op.Id) == "deleted",
+        "Deleted receipt did not complete idempotently.");
+    Check(replica.Read(deletedReceiptItem)!.DesiredTags.Contains("local") && replica.ReadTagWriteReceiptV2(op.Id) is not null,
+        "Deleted completion lost edits or history.");
+    Reject<InvalidOperationException>(() => replica.PrepareTagWriteV2(deletedReceiptItem));
+}
+var twinServerPath = Path.Combine(directory, "two-clients-server.sqlite");
+var twinItem = Guid.NewGuid();
+using (var server = new MemeApp.Library.Server.LibraryStore(twinServerPath))
+using (var firstReplica = new ReplicaStore(Path.Combine(directory, "two-clients-a.sqlite"), "alice"))
+using (var secondReplica = new ReplicaStore(Path.Combine(directory, "two-clients-b.sqlite"), "alice"))
+{
+    server.Create("alice", Guid.NewGuid(), twinItem, ["base"]);
+    await Snapshot(firstReplica, new ReplicaSnapshotEntryV2(twinItem, 1, false, ["base"], null));
+    await Snapshot(secondReplica, new ReplicaSnapshotEntryV2(twinItem, 1, false, ["base"], null));
+    firstReplica.Edit(twinItem, ["a", "base"]);
+    secondReplica.Edit(twinItem, ["b", "base"]);
+    var firstOp = firstReplica.PrepareTagWriteV2(twinItem)!;
+    var secondOp = secondReplica.PrepareTagWriteV2(twinItem)!;
+    var firstAnswer = server.UpdateTagsDurableV2("alice", firstOp.Id, twinItem, 1, ["base"], ["a", "base"]);
+    var secondAnswer = server.UpdateTagsDurableV2("alice", secondOp.Id, twinItem, 1, ["base"], ["b", "base"]);
+    firstReplica.RecordTagWriteReceiptV2(new(firstAnswer.OperationId, firstAnswer.ItemId, firstAnswer.BaseRevision,
+        firstAnswer.Status, firstAnswer.Revision, firstAnswer.Base, firstAnswer.Local, firstAnswer.Remote, firstAnswer.Value));
+    secondReplica.RecordTagWriteReceiptV2(new(secondAnswer.OperationId, secondAnswer.ItemId, secondAnswer.BaseRevision,
+        secondAnswer.Status, secondAnswer.Revision, secondAnswer.Base, secondAnswer.Local, secondAnswer.Remote, secondAnswer.Value));
+    await Snapshot(firstReplica, new ReplicaSnapshotEntryV2(twinItem, secondAnswer.Revision, false, secondAnswer.Value, null));
+    Check(firstReplica.ApplyTagWriteReceiptV2(firstOp.Id) == "blocked" &&
+        firstReplica.PrepareTagWriteV2(twinItem) == firstOp &&
+        firstReplica.ObservedRemoteV2(twinItem)!.Revision == secondAnswer.Revision,
+        "Newer live observation was rolled back or pending discarded.");
+    Check(secondReplica.ApplyTagWriteReceiptV2(secondOp.Id) == "applied" &&
+        secondReplica.Read(twinItem)!.DesiredTags.ToHashSet().SetEquals(["a", "b", "base"]),
+        "Second replica lost merged edits.");
+}
+var editRaceItem = Guid.NewGuid();
+var editRacePath = Path.Combine(directory, "edit-race.sqlite");
+var editRaceServerPath = Path.Combine(directory, "edit-race-server.sqlite");
+OfflineOperation editRaceOp;
+using (var server = new MemeApp.Library.Server.LibraryStore(editRaceServerPath))
+using (var setup = new ReplicaStore(editRacePath, "alice"))
+{
+    server.Create("alice", Guid.NewGuid(), editRaceItem, ["base"]);
+    await Snapshot(setup, new ReplicaSnapshotEntryV2(editRaceItem, 1, false, ["base"], null));
+    setup.Edit(editRaceItem, ["base", "sent"]);
+    editRaceOp = setup.PrepareTagWriteV2(editRaceItem)!;
+    var answer = server.UpdateTagsDurableV2("alice", editRaceOp.Id, editRaceItem, 1, ["base"], ["base", "sent"]);
+    setup.RecordTagWriteReceiptV2(new(answer.OperationId, answer.ItemId, answer.BaseRevision, answer.Status,
+        answer.Revision, answer.Base, answer.Local, answer.Remote, answer.Value));
+}
+using (var writer = new ReplicaStore(editRacePath, "alice"))
+using (var completer = new ReplicaStore(editRacePath, "alice"))
+using (var start = new ManualResetEventSlim())
+{
+    var edit = Task.Run(() => { start.Wait(); writer.Edit(editRaceItem, ["base", "later", "sent"]); });
+    var complete = Task.Run(() => { start.Wait(); return completer.ApplyTagWriteReceiptV2(editRaceOp.Id); });
+    start.Set();
+    await Task.WhenAll(edit, complete);
+    Check(complete.Result == "applied" && writer.Read(editRaceItem)!.DesiredTags.Contains("later"),
+        "Concurrent edit was lost.");
+}
+var identityItem = Guid.NewGuid();
+var identityAPath = Path.Combine(directory, "identity-a.sqlite");
+var identityBPath = Path.Combine(directory, "identity-b.sqlite");
+var identityCPath = Path.Combine(directory, "identity-c.sqlite");
+Guid identityA;
+var sharedCheckpointId = Guid.NewGuid();
+using (var a = new ReplicaStore(identityAPath, "alice"))
+using (var b = new ReplicaStore(identityBPath, "alice"))
+using (var c = new ReplicaStore(identityCPath, "bob"))
+{
+    await Snapshot(a, new ReplicaSnapshotEntryV2(identityItem, 1, false, ["base"], null));
+    await Snapshot(b, new ReplicaSnapshotEntryV2(identityItem, 1, false, ["base"], null));
+    await Snapshot(c, new ReplicaSnapshotEntryV2(identityItem, 1, false, ["base"], null));
+    a.Edit(identityItem, ["local"]);
+    b.Edit(identityItem, ["local"]);
+    c.Edit(identityItem, ["local"]);
+    var snapA = a.InspectTagReconciliationV2(identityItem);
+    var snapB = b.InspectTagReconciliationV2(identityItem);
+    var snapC = c.InspectTagReconciliationV2(identityItem);
+    identityA = snapA.ReplicaId;
+    Check(identityA != Guid.Empty && snapA.ReplicaId != snapB.ReplicaId && snapA.ReplicaId != snapC.ReplicaId &&
+        snapA.AccountId == "alice" && snapC.AccountId == "bob" &&
+        snapA.Item.DesiredTags.SequenceEqual(snapB.Item.DesiredTags) &&
+        snapA.Item.DesiredTags.SequenceEqual(snapC.Item.DesiredTags), "Replica identity setup incorrect.");
+    Check(a.CaptureTagReconciliationV2(sharedCheckpointId, snapA), "Original checkpoint failed.");
+    Reject<InvalidOperationException>(() => b.CaptureTagReconciliationV2(sharedCheckpointId, snapA));
+    Reject<InvalidOperationException>(() => c.CaptureTagReconciliationV2(sharedCheckpointId, snapA));
+    Reject<InvalidOperationException>(() => a.CaptureTagReconciliationV2(Guid.NewGuid(), snapA with { AccountId = "bob" }));
+    Check(b.ReadTagReconciliationV2(sharedCheckpointId) is null && c.ReadTagReconciliationV2(sharedCheckpointId) is null,
+        "Cross-replica replay wrote evidence.");
+    a.Edit(identityItem, ["newer"]);
+    Check(a.CaptureTagReconciliationV2(sharedCheckpointId, snapA) &&
+        !a.CaptureTagReconciliationV2(Guid.NewGuid(), snapA) &&
+        a.Read(identityItem)!.DesiredTags.Contains("newer"),
+        "Duplicate evidence was confused with current freshness.");
+}
+using (var reopened = new ReplicaStore(identityAPath, "alice"))
+    Check(reopened.ReplicaId == identityA && reopened.ReadTagReconciliationV2(sharedCheckpointId)!.ReplicaId == identityA,
+        "Replica identity changed on restart.");
+var legacyIdentityPath = Path.Combine(directory, "legacy-identity.sqlite");
+var legacyIdentityItem = Guid.NewGuid();
+var oldCheckpointId = Guid.NewGuid();
+using (var replica = new ReplicaStore(legacyIdentityPath, "alice"))
+{
+    await Snapshot(replica, new ReplicaSnapshotEntryV2(legacyIdentityItem, 1, false, ["base"], null));
+    Check(replica.CaptureTagReconciliationV2(oldCheckpointId, replica.InspectTagReconciliationV2(legacyIdentityItem)),
+        "Legacy checkpoint setup failed.");
+}
+// Recreate the pre-identity schema in an isolated synthetic database.
+using (var db = new SqliteConnection($"Data Source={legacyIdentityPath};Pooling=False"))
+{
+    db.Open();
+    using var command = db.CreateCommand();
+    command.CommandText = """
+        UPDATE ReplicaTagReconciliationCheckpointsV2
+          SET Snapshot = json_remove(Snapshot, '$.AccountId', '$.ReplicaId');
+        DROP TABLE ReplicaIdentityV2;
+        """;
+    command.ExecuteNonQuery();
+}
+Guid migratedIdentity;
+using (var migrated = new ReplicaStore(legacyIdentityPath, "alice"))
+{
+    migratedIdentity = migrated.ReplicaId;
+    var legacyEvidence = migrated.ReadTagReconciliationV2(oldCheckpointId)!;
+    Check(migratedIdentity != Guid.Empty && legacyEvidence.ReplicaId == Guid.Empty,
+        "Migration rewrote or incorrectly bound legacy evidence.");
+    Reject<InvalidOperationException>(() => migrated.CaptureTagReconciliationV2(oldCheckpointId, legacyEvidence));
+    Check(migrated.Read(legacyIdentityItem)!.ServerTags.Contains("base"), "Identity migration lost item.");
+}
+using (var reopened = new ReplicaStore(legacyIdentityPath, "alice"))
+    Check(reopened.ReplicaId == migratedIdentity, "Migrated replica identity was not durable.");
+Console.WriteLine("V2 checkpoint identity smoke passed.");
+Console.WriteLine("V2 receipt application smoke passed.");
+
 sealed class FakeStore : ITagWriteStoreV2
 {
     public string AccountId => "alice";
