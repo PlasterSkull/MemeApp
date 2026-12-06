@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <PackageReference Include="ActualLab.Fusion.Server" />
+    <PackageReference Include="ActualLab.Generators" PrivateAssets="all" />
+    <ProjectReference Include="../MemeApp.Demo.Contracts/MemeApp.Demo.Contracts.csproj" />
+  </ItemGroup>
+</Project>

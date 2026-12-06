@@ -1,6 +1,82 @@
-﻿@page "/"
+@page "/"
+@using System.Text.Json
+@using MemeApp.Demo.Contracts
+@inject IDemoLibrary Library
 
-<h1>MemeApp — технический черновик</h1>
+<PageTitle>MemeApp — локальная демоверсия</PageTitle>
+<h1>MemeApp — локальная демоверсия</h1>
+<p><strong>Только тестовые файлы.</strong> Данные общие для всех локальных процессов,
+    не защищены аккаунтом и исчезнут после остановки демосервера.</p>
+<p>PNG, JPEG или GIF до 2 МБ; максимум 30 файлов. Требуется запущенный демосервер.</p>
 
-<p>Это только оболочка приложения. Библиотека, учётные записи, хранение и синхронизация пока не подключены.</p>
-<p>Не используйте приложение для хранения личных данных.</p>
+<label for="tags">Теги нового мема через запятую</label>
+<input id="tags" @bind="newTags" placeholder="кот, смешное" />
+<InputFile OnChange="Import" accept="image/png,image/jpeg,image/gif" disabled="@busy" />
+<p>@status</p>
+
+<label for="search">Поиск: все теги через запятую</label>
+<input id="search" @bind="search" @bind:event="oninput" placeholder="кот, смешное" />
+<button @onclick="Refresh" disabled="@busy">Обновить</button>
+<div class="gallery">
+    @foreach (var entry in Filtered)
+    {
+        <article class="meme">
+            <img src="@($"data:{entry.contentType};base64,{entry.base64}")" alt="@entry.name" />
+            <strong>@entry.name</strong>
+            <div>@entry.tags</div>
+        </article>
+    }
+</div>
+
+@code {
+    private sealed record Entry(string name, string contentType, string base64, string tags);
+    private Entry[] entries = [];
+    private string newTags = "";
+    private string search = "";
+    private string status = "Загружаем библиотеку…";
+    private bool busy;
+
+    private IEnumerable<Entry> Filtered => entries.Where(entry => TagSearch.Matches(entry.tags, search));
+
+    protected override Task OnInitializedAsync() => Refresh();
+
+    private async Task Refresh()
+    {
+        busy = true;
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var raw = await Library.List(timeout.Token);
+            entries = raw.Select(item => JsonSerializer.Deserialize<Entry>(item)!).ToArray();
+            status = $"В библиотеке: {entries.Length}.";
+        }
+        catch (Exception)
+        {
+            status = "Не удалось подключиться к демосерверу. Запустите его и нажмите «Обновить».";
+        }
+        finally { busy = false; }
+    }
+
+    private async Task Import(InputFileChangeEventArgs args)
+    {
+        busy = true;
+        try
+        {
+            var file = args.File;
+            if (file.ContentType is not ("image/png" or "image/jpeg" or "image/gif"))
+                throw new InvalidOperationException("Выберите PNG, JPEG или GIF.");
+            await using var stream = file.OpenReadStream(2_000_000);
+            using var buffer = new MemoryStream();
+            await stream.CopyToAsync(buffer);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            await Library.Add(file.Name, file.ContentType, Convert.ToBase64String(buffer.ToArray()), newTags, timeout.Token);
+            newTags = "";
+            await Refresh();
+        }
+        catch (Exception error)
+        {
+            status = $"Не удалось добавить файл: {error.Message}";
+        }
+        finally { busy = false; }
+    }
+}
