@@ -34,6 +34,7 @@ try
     var addedOffline = Guid.NewGuid();
     var bytes = RandomNumberGenerator.GetBytes(200_000);
     string mediaId;
+    string firstToken;
     const string password = "Pass123456!x";
     await using (var host = await Harness.Start(directory, mailbox, protection))
     await using (var client = Harness.Client(host.Urls.Single()))
@@ -42,6 +43,7 @@ try
         Check(await api.Register("alice", "alice@example.test", password), "Registration failed");
         Check(await api.Confirm(mailbox.UserId!, mailbox.Token!), "Confirmation failed");
         var token = await api.Login("alice", password) ?? throw new Exception("Login failed");
+        firstToken = token;
         var upload = Guid.NewGuid();
         mediaId = await new MediaTransfer(api, localMedia, 1_000_000).Upload(token, upload, new MemoryStream(bytes));
         await api.Create(token, Guid.NewGuid(), item, ["before"]);
@@ -74,7 +76,7 @@ try
     await using (var client = Harness.Client(host.Urls.Single()))
     {
         var api = client.GetRequiredService<ILocalLibraryApi>();
-        var token = await api.Login("alice@example.test", password) ?? throw new Exception("Login after restart failed");
+        var token = firstToken;
         using var replica = new ReplicaStore(localPath, "server/alice");
         Check(await new ReplicaSynchronizer(api, replica, localMedia, 1_000_000).Synchronize(token), "Synchronization conflicted");
         using var second = new ReplicaStore(secondPath, "server/alice");
@@ -89,6 +91,12 @@ try
         Check((await api.Read(token, addedOffline))?.Contains("new-offline") == true, "Offline creation not uploaded");
         Check(JsonDocument.Parse(await api.List(token)).RootElement.GetArrayLength() == 3, "Library count incorrect");
         Check(replica.NewItems().Length == 0 && replica.ReadMedia(addedOffline)?.MediaId == mediaId, "Replica publication not recorded");
+        await api.RequestPasswordReset("alice@example.test");
+        Check(await api.ResetPassword(mailbox.UserId!, mailbox.Token!, "NewPass12345!x"), "Password reset failed");
+        var revoked = false;
+        try { await api.Read(token, item); }
+        catch (UnauthorizedAccessException) { revoked = true; }
+        Check(revoked, "Persisted session survived password reset");
     }
     Console.WriteLine("PASS: real loopback server stop/restart, offline edit/add, Fusion sync and media retention");
 }
@@ -109,7 +117,7 @@ static class Harness
         builder.Services.AddDbContext<AccountsDbContext>(o => o.UseSqlite($"Data Source={Path.Combine(directory, "accounts.sqlite")};Pooling=False"));
         builder.Services.AddMemeAccounts();
         builder.Services.AddSingleton<IAccountMailSender>(mailbox);
-        builder.Services.AddSingleton<LocalSessions>();
+        builder.Services.AddSingleton(_ => new LocalSessions(Path.Combine(directory, "sessions.sqlite")));
         builder.Services.AddSingleton(_ => new LibraryStore(Path.Combine(directory, "server-library.sqlite")));
         builder.Services.AddSingleton(_ => new ChunkedMediaStore(Path.Combine(directory, "server-media"), 1_000_000));
         var fusion = builder.Services.AddFusion(RpcServiceMode.Server);

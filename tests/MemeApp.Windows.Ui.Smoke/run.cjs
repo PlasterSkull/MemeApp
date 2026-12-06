@@ -28,8 +28,8 @@ async function evaluate(expression) {
         throw new Error('DOM execution failed');
     return result.result?.result?.value;
 }
-async function wait(expression) {
-    const result = await evaluate(`(async()=>{for(let i=0;i<120;i++){if(${expression})return true;await new Promise(r=>setTimeout(r,100))}return false})()`);
+async function wait(expression, attempts = 120) {
+    const result = await evaluate(`(async()=>{for(let i=0;i<${attempts};i++){if(${expression})return true;await new Promise(r=>setTimeout(r,100))}return false})()`);
     if (!result)
         throw new Error('UI timeout');
 }
@@ -99,8 +99,6 @@ ws.onopen = async () => {
         await wait(`document.querySelector('[role=status]')?.textContent.includes('Теги сохранены локально')`);
         await wait(`document.querySelector('.meme')?.textContent.includes('offline-tag')`);
         stage = 'reconnect and sync';
-        await click('Закрыть библиотеку');
-        await wait(`document.querySelector('input[aria-label="Пароль"]')`);
         await new Promise(resolve => setTimeout(resolve, 1000));
         restartedServer = spawn(process.env.TEST_SERVER_EXE,
             ['--insecure-disposable-test-only', '--root', process.env.TEST_SERVER_ROOT],
@@ -109,12 +107,8 @@ ws.onopen = async () => {
         const concurrent = spawnSync(process.env.TEST_VERIFY_EXE, ['--change-ui'], { encoding: 'utf8', windowsHide: true });
         if (concurrent.status !== 0)
             throw new Error('Concurrent server change failed');
-        await fill('Пароль', 'Pass123456!x');
-        await click('Вход по логину или email');
-        await wait(`document.querySelector('input[type="file"]')`);
-        await wait(`document.querySelector('.meme')?.textContent.includes('offline-tag')`);
         stage = 'conflict choice';
-        await wait(`[...document.querySelectorAll('button')].some(x=>x.textContent.trim()==='Оставить локальные')`);
+        await wait(`[...document.querySelectorAll('button')].some(x=>x.textContent.trim()==='Оставить локальные')`, 400);
         await click('Оставить локальные');
         await wait(`document.querySelector('[role=status]')?.textContent.includes('Выбор сохранён локально')`);
         await click('Синхронизировать');

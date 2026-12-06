@@ -12,6 +12,7 @@ var conflictItem = Guid.NewGuid();
 var operation = Guid.NewGuid();
 var createOperation = Guid.NewGuid();
 var parallelItem = Guid.NewGuid();
+var deleteRenameItem = Guid.NewGuid();
 var mediaPath = Path.Combine(Path.GetTempPath(), $"memeapp-media-server-{Guid.NewGuid():N}");
 try
 {
@@ -20,6 +21,11 @@ try
         library.Create("alice", createOperation, item, ["base"]);
         library.Create("alice", createOperation, item, ["base"]);
         library.Create("alice", Guid.NewGuid(), parallelItem, ["base"]);
+        library.Create("alice", Guid.NewGuid(), deleteRenameItem, ["old"]);
+        library.UpdateTags("alice", Guid.NewGuid(), deleteRenameItem, 1, ["renamed"]);
+        var deletion = library.UpdateTags("alice", Guid.NewGuid(), deleteRenameItem, 1, []);
+        Check(deletion.Status == "conflict" && deletion.Local.Length == 0 && deletion.Remote.SequenceEqual(["renamed"]),
+            "Deletion versus rename lost a version");
         Check(library.Read("bob", item) is null, "Another owner can read item");
         try
         {
@@ -47,7 +53,7 @@ try
         Check(conflict.Status == "conflict" && conflict.Base.SequenceEqual(["old"])
             && conflict.Local.SequenceEqual(["rename-b"]) && conflict.Remote.SequenceEqual(["rename-a"]),
             "Rename conflict lost versions");
-        Check(library.Conflicts("alice").Single() is var stored && stored.OperationId == conflictingOperation
+        Check(library.Conflicts("alice").Single(x => x.ItemId == conflictItem) is var stored && stored.OperationId == conflictingOperation
             && stored.ItemId == conflictItem && library.Conflicts("bob").Length == 0,
             "Conflict history leaks across owners");
         Check(library.Read("alice", conflictItem)!.Value.Tags.SequenceEqual(["rename-a"]), "Conflict overwrote current tags");
@@ -60,7 +66,7 @@ try
     {
         Check(library.Read("alice", item)!.Value.Tags.SequenceEqual(["a", "b", "base"]), "Item did not persist");
         Check(library.Read("alice", conflictItem)!.Value.Tags.SequenceEqual(["chosen"]), "Resolution did not persist");
-        Check(library.Conflicts("alice").Length == 1, "Conflict history did not persist");
+        Check(library.Conflicts("alice").Length == 2, "Conflict history did not persist");
         var replay = library.UpdateTags("alice", operation, item, 1, ["base", "a"]);
         Check(replay.Revision == 2, "Acknowledgement did not survive reopen");
         library.Create("alice", createOperation, item, ["base"]);

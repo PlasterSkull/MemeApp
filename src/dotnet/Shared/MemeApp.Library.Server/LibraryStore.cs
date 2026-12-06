@@ -245,7 +245,7 @@ public sealed class LibraryStore : IDisposable
         var removedBoth = baseline.Except(local, comparer).Intersect(baseline.Except(remote, comparer), comparer).Any();
         var localAdded = local.Except(baseline, comparer).ToHashSet(comparer);
         var remoteAdded = remote.Except(baseline, comparer).ToHashSet(comparer);
-        return removedBoth && localAdded.Count > 0 && remoteAdded.Count > 0 && !localAdded.SetEquals(remoteAdded);
+        return removedBoth && (localAdded.Count > 0 || remoteAdded.Count > 0) && !localAdded.SetEquals(remoteAdded);
     }
 
     private static bool SameTags(string[] left, string[] right) => left.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(right);

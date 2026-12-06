@@ -345,7 +345,7 @@ public sealed class ReplicaStore : IDisposable
         var removedBoth = baseline.Except(local, comparer).Intersect(baseline.Except(remote, comparer), comparer).Any();
         var localAdded = local.Except(baseline, comparer).ToHashSet(comparer);
         var remoteAdded = remote.Except(baseline, comparer).ToHashSet(comparer);
-        return removedBoth && localAdded.Count > 0 && remoteAdded.Count > 0 && !localAdded.SetEquals(remoteAdded);
+        return removedBoth && (localAdded.Count > 0 || remoteAdded.Count > 0) && !localAdded.SetEquals(remoteAdded);
     }
 
     private static bool Equal(string[] a, string[] b) => a.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(b);

@@ -37,7 +37,7 @@ var accountsConnection = new SqliteConnectionStringBuilder { DataSource = Path.C
 builder.Services.AddDbContext<AccountsDbContext>(o => o.UseSqlite(accountsConnection));
 builder.Services.AddMemeAccounts();
 builder.Services.AddSingleton<IAccountMailSender>(new DisposableMailbox(mailbox));
-builder.Services.AddSingleton<LocalSessions>();
+builder.Services.AddSingleton(_ => new LocalSessions(Path.Combine(root, "sessions.sqlite")));
 builder.Services.AddSingleton(_ => new LibraryStore(Path.Combine(root, "library.sqlite")));
 builder.Services.AddSingleton(_ => new ChunkedMediaStore(Path.Combine(root, "media"), 8_000_000));
 var fusion = builder.Services.AddFusion(RpcServiceMode.Server);
