@@ -59,7 +59,7 @@ try
         }
         catch (KeyNotFoundException) { }
         var first = library.UpdateTags("alice", operation, item, 1, ["base", "a"]);
-        Check(first.Status == "applied" && first.Revision == 2, "First operation not applied");
+        Check(first.Status == "applied" && first.Revision == 3, "First operation not applied");
         var second = library.UpdateTags("alice", Guid.NewGuid(), item, 1, ["base", "b"]);
         Check(second.Value.SequenceEqual(["a", "b", "base"]), "Independent changes not merged");
         var retry = library.UpdateTags("alice", operation, item, 1, ["base", "a"]);
@@ -102,7 +102,7 @@ try
         Check(library.UpdateTags("alice", overflowOperation, overflowItem, 1, localTags).Status == "conflict",
             "Resolution changed the original operation acknowledgement");
         var replay = library.UpdateTags("alice", operation, item, 1, ["base", "a"]);
-        Check(replay.Revision == 2, "Acknowledgement did not survive reopen");
+        Check(replay.Revision == 3, "Acknowledgement did not survive reopen");
         library.Create("alice", createOperation, item, ["base"]);
         Check(library.Read("bob", item) is null, "Owner isolation failed after reopen");
     }

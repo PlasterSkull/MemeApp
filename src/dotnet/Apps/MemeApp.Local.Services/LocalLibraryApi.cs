@@ -123,6 +123,14 @@ public class LocalLibraryApi(IServiceScopeFactory scopes, LocalSessions sessions
             return JsonSerializer.Serialize(library.ListTombstonesV2(owner, after, limit));
     }
 
+    public async Task<string> ListPageV2(string token, string after, int limit, CancellationToken cancellationToken = default)
+    {
+        var owner = await Owner(token);
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (library)
+            return JsonSerializer.Serialize(library.ListPageV2(owner, after, limit));
+    }
+
     public async Task<long> UploadChunk(string token, Guid uploadId, long offset, byte[] chunk, CancellationToken cancellationToken = default)
         => await media.Append(await Owner(token), uploadId, offset, chunk, cancellationToken);
 
