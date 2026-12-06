@@ -5,6 +5,7 @@
 @using ActualLab.Fusion
 @using ActualLab.Rpc
 @using MemeApp.Demo.Contracts
+@using MemeApp.Apps.Mobile
 @using MemeApp.Local.Contracts
 @using MemeApp.Sync
 @using MemeApp.Sync.Client
@@ -31,9 +32,13 @@
     <button @onclick="OpenOffline" disabled="@busy">Открыть последний тест офлайн</button>
     <p>Для регистрации укажите логин и почту. Для входа введите логин в первое поле или почту во второе.</p>
     <h3>Подтверждение почты</h3>
+    <p>Можно вставить полную HTTPS-ссылку из тестового письма. Она не открывается; адрес и тип письма не проверяются.
+        Используйте только доверенное тестовое письмо и выбранный выше тестовый сервер. Ссылка содержит секрет.</p>
+    <input aria-label="Ссылка из письма" type="password" placeholder="Вставьте ссылку из письма" @bind="accountLink" autocomplete="off" />
+    <button @onclick="ReadLink" disabled="@busy">Прочитать ссылку без отправки</button>
     <p>Возьмите userId и token из JSON в тестовой папке mailbox сервера.</p>
     <input aria-label="User ID" placeholder="userId" @bind="userId" />
-    <input aria-label="Код подтверждения" placeholder="token" @bind="code" />
+    <input aria-label="Код подтверждения" type="password" autocomplete="off" placeholder="token" @bind="code" />
     <button @onclick="Confirm" disabled="@busy">Подтвердить</button>
     <button @onclick="Resend" disabled="@busy">Отправить повторно</button>
     <h3>Восстановление пароля</h3>
@@ -104,6 +109,7 @@ else
     private string? token;
     private string? mediaDirectory;
     private string username = "", email = "", password = "", userId = "", code = "";
+    private string accountLink = "";
     private string tlsPin = "";
     private string? selectedPin;
     private string status = "Сначала запустите отдельный тестовый сервер.";
@@ -185,7 +191,26 @@ else
         if (old is not null) await old.DisposeAsync();
         status = "Выбран небезопасный тестовый HTTP.";
     });
-    private Task Confirm() => Run(async ct => { status = await api!.Confirm(userId, code, ct) ? "Почта подтверждена." : "Подтверждение отклонено."; code = ""; });
+    private void ReadLink()
+    {
+        userId = code = "";
+        try
+        {
+            if (AccountLink.TryParse(accountLink, out var id, out var secret))
+            {
+                userId = id;
+                code = secret;
+                status = "Ссылка прочитана. Выберите подтверждение или сброс вручную.";
+            }
+            else status = "Неверный формат ссылки; используйте полную HTTPS-ссылку из тестового письма.";
+        }
+        finally { accountLink = ""; }
+    }
+    private Task Confirm() => Run(async ct =>
+    {
+        try { status = await api!.Confirm(userId, code, ct) ? "Почта подтверждена." : "Подтверждение отклонено."; }
+        finally { code = ""; }
+    });
     private Task Resend() => Run(async ct => { await api!.ResendConfirmation(email, ct); status = "Если аккаунт существует, сообщение отправлено."; });
     private Task RequestReset() => Run(async ct => { await api!.RequestPasswordReset(email, ct); status = "Если аккаунт подтверждён, сообщение отправлено."; });
     private Task ResetPassword() => Run(async ct =>
