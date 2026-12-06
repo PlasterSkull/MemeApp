@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using System.Security.Cryptography;
 using ActualLab.Fusion;
 using ActualLab.Fusion.Server;
 using ActualLab.Rpc;
@@ -55,6 +56,7 @@ try
     builder.Services.AddSingleton<IAccountMailSender>(sp => sp.GetRequiredService<Mailbox>());
     builder.Services.AddSingleton<LocalSessions>();
     builder.Services.AddSingleton(_ => new LibraryStore(Path.Combine(directory, "library.sqlite")));
+    builder.Services.AddSingleton(_ => new ChunkedMediaStore(Path.Combine(directory, "media"), 8_000_000));
     var serverFusion = builder.Services.AddFusion(RpcServiceMode.Server);
     serverFusion.AddWebServer();
     serverFusion.AddService<ILocalLibraryApi, LocalLibraryApi>(RpcServiceMode.Server);
@@ -124,6 +126,45 @@ try
             await Push(bobApi, otherAlice, b, ct);
             Check((await api.Read(alice, rename, ct))?.Contains("chosen") == true, "RPC resolution not applied");
         }
+        var mediaBytes = new byte[3_000_000];
+        new Random(11).NextBytes(mediaBytes);
+        var upload = Guid.NewGuid();
+        const int chunkSize = 128 * 1024;
+        for (var offset = 0; offset < mediaBytes.Length; offset += chunkSize)
+        {
+            var chunk = mediaBytes.AsSpan(offset, Math.Min(chunkSize, mediaBytes.Length - offset)).ToArray();
+            var length = await api.UploadChunk(alice, upload, offset, chunk, ct);
+            Check(length == offset + chunk.Length, "Upload position incorrect");
+            if (offset == 0)
+            {
+                Check(await api.UploadChunk(alice, upload, offset, chunk, ct) == length, "Chunk retry failed");
+                await ExpectDenied<InvalidOperationException>(() => api.UploadChunk(alice, upload, 0, [0, 0, 0], ct));
+                await ExpectDenied<InvalidOperationException>(() => api.UploadChunk(alice, upload, length + 1, [1], ct));
+            }
+        }
+        var mediaId = await api.FinishUpload(alice, upload, ct);
+        Check(mediaId == Convert.ToHexString(SHA256.HashData(mediaBytes)).ToLowerInvariant(), "Incorrect media digest");
+        Check(await api.FinishUpload(alice, upload, ct) == mediaId, "Finalization retry failed");
+        var attachmentId = Guid.NewGuid();
+        await api.AttachMedia(alice, attachmentId, item, mediaId, "video/mp4", "test.mp4", ct);
+        await api.AttachMedia(alice, attachmentId, item, mediaId, "video/mp4", "test.mp4", ct);
+        Check((await api.GetMediaInfo(alice, item, ct))?.Contains(mediaId) == true, "Media metadata not linked");
+        Check(await bobApi.GetMediaInfo(bob, item, ct) is null, "Media metadata leaked across owners");
+        Check(JsonDocument.Parse(await api.List(alice, ct)).RootElement.GetArrayLength() == 2, "Owner library listing incomplete");
+        Check(JsonDocument.Parse(await bobApi.List(bob, ct)).RootElement.GetArrayLength() == 0, "Library listing leaked across owners");
+        await ExpectDenied<FileNotFoundException>(() => bobApi.AttachMedia(bob, Guid.NewGuid(), item, mediaId, "video/mp4", "x", ct));
+        Check(await api.UploadChunk(alice, upload, 0, mediaBytes.AsSpan(0, 100).ToArray(), ct) == mediaBytes.Length,
+            "Completed upload retry failed");
+        await ExpectDenied<FileNotFoundException>(() => bobApi.ReadMedia(bob, mediaId, 0, 100, ct));
+        using (var downloaded = new MemoryStream())
+        {
+            for (var offset = 0; offset < mediaBytes.Length; offset += chunkSize)
+            {
+                var part = await api.ReadMedia(alice, mediaId, offset, chunkSize, ct);
+                await downloaded.WriteAsync(part, ct);
+            }
+            Check(downloaded.ToArray().SequenceEqual(mediaBytes), "Media roundtrip changed bytes");
+        }
         await api.RequestPasswordReset("alice@example.test", ct);
         var reset = mailbox.Get("alice@example.test");
         Check(await api.ResetPassword(reset.UserId, reset.Token, "NewPass12345!x", ct), "Reset failed");
@@ -133,7 +174,7 @@ try
         Check(await api.Read(newAlice, item, ct) is not null, "New session lost owner");
         await api.Logout(newAlice, ct);
         await ExpectDenied<UnauthorizedAccessException>(() => api.Read(newAlice, item, ct));
-        Console.WriteLine("PASS: loopback Fusion RPC identity, owner isolation, tag merge, reset and session revocation");
+        Console.WriteLine("PASS: loopback Fusion RPC identity, owner isolation, tag merge, media, reset and session revocation");
     }
     finally
     {

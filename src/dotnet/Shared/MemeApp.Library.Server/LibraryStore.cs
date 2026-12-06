@@ -30,6 +30,10 @@ public sealed class LibraryStore : IDisposable
                 CREATE TABLE IF NOT EXISTS AppliedOperations (
                     Owner TEXT NOT NULL, OperationId TEXT NOT NULL, ItemId TEXT NOT NULL, Fingerprint TEXT NOT NULL, Result TEXT NOT NULL,
                     PRIMARY KEY (Owner, OperationId));
+                CREATE TABLE IF NOT EXISTS ItemMedia (
+                    Owner TEXT NOT NULL, ItemId TEXT NOT NULL, MediaId TEXT NOT NULL, ContentType TEXT NOT NULL, Name TEXT NOT NULL,
+                    PRIMARY KEY (Owner, ItemId),
+                    FOREIGN KEY (Owner, ItemId) REFERENCES Items (Owner, ItemId));
                 """;
             command.ExecuteNonQuery();
         }
@@ -81,6 +85,26 @@ public sealed class LibraryStore : IDisposable
         return reader.Read() ? (reader.GetInt64(0), DecodeTags(reader.GetString(1))) : null;
     }
 
+    public LibraryEntry[] List(string owner)
+    {
+        ValidateOwner(owner);
+        using var command = _db.CreateCommand();
+        command.CommandText = """
+            SELECT i.ItemId, i.Revision, i.Tags, m.MediaId, m.ContentType, m.Name
+            FROM Items i LEFT JOIN ItemMedia m ON m.Owner = i.Owner AND m.ItemId = i.ItemId
+            WHERE i.Owner = $owner ORDER BY i.ItemId
+            """;
+        command.Parameters.AddWithValue("$owner", owner);
+        using var reader = command.ExecuteReader();
+        var result = new List<LibraryEntry>();
+        while (reader.Read())
+        {
+            var media = reader.IsDBNull(3) ? null : new MediaInfo(reader.GetString(3), reader.GetString(4), reader.GetString(5));
+            result.Add(new(Guid.Parse(reader.GetString(0)), reader.GetInt64(1), DecodeTags(reader.GetString(2)), media));
+        }
+        return result.ToArray();
+    }
+
     // History is retained; deciding whether a conflict is resolved is left to the client for now.
     public StoredConflict[] Conflicts(string owner)
     {
@@ -100,6 +124,50 @@ public sealed class LibraryStore : IDisposable
                 result.Add(new(Guid.Parse(reader.GetString(0)), Guid.Parse(reader.GetString(1)), parsed));
         }
         return result.ToArray();
+    }
+
+    // The caller must first verify that this owner's media exists and is complete.
+    public void AttachMedia(string owner, Guid operationId, Guid itemId, MediaInfo media)
+    {
+        ValidateOwner(owner);
+        ArgumentNullException.ThrowIfNull(media);
+        if (operationId == Guid.Empty || itemId == Guid.Empty || media.MediaId is null || media.MediaId.Length != 64
+            || media.MediaId.Any(x => !((x >= '0' && x <= '9') || (x >= 'a' && x <= 'f')))
+            || media.ContentType is not ("image/png" or "image/jpeg" or "image/gif" or "video/mp4" or "video/webm")
+            || string.IsNullOrWhiteSpace(media.Name) || media.Name.Length > 200)
+            throw new ArgumentException("Invalid media metadata.", nameof(media));
+        var op = operationId.ToString("D");
+        var item = itemId.ToString("D");
+        var fingerprint = Fingerprint($"attach\n{item}\n{JsonSerializer.Serialize(media)}");
+        using var tx = _db.BeginTransaction();
+        using (var prior = Command(tx, "SELECT Fingerprint FROM AppliedOperations WHERE Owner = $owner AND OperationId = $op",
+            ("$owner", owner), ("$op", op)))
+        {
+            var existing = (string?)prior.ExecuteScalar();
+            if (existing is not null)
+            {
+                if (!StringComparer.Ordinal.Equals(existing, fingerprint))
+                    throw new InvalidOperationException("Operation id was already used with different content.");
+                tx.Commit();
+                return;
+            }
+        }
+        Execute(tx, "INSERT INTO ItemMedia (Owner, ItemId, MediaId, ContentType, Name) VALUES ($owner, $item, $media, $type, $name)",
+            ("$owner", owner), ("$item", item), ("$media", media.MediaId), ("$type", media.ContentType), ("$name", media.Name));
+        Execute(tx, "INSERT INTO AppliedOperations (Owner, OperationId, ItemId, Fingerprint, Result) VALUES ($owner, $op, $item, $fingerprint, $result)",
+            ("$owner", owner), ("$op", op), ("$item", item), ("$fingerprint", fingerprint), ("$result", "{}"));
+        tx.Commit();
+    }
+
+    public MediaInfo? ReadMediaInfo(string owner, Guid itemId)
+    {
+        ValidateOwner(owner);
+        using var command = _db.CreateCommand();
+        command.CommandText = "SELECT MediaId, ContentType, Name FROM ItemMedia WHERE Owner = $owner AND ItemId = $item";
+        command.Parameters.AddWithValue("$owner", owner);
+        command.Parameters.AddWithValue("$item", itemId.ToString("D"));
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? new(reader.GetString(0), reader.GetString(1), reader.GetString(2)) : null;
     }
 
     public TagUpdateResult UpdateTags(string owner, Guid operationId, Guid itemId, long baseRevision, string[] tags)

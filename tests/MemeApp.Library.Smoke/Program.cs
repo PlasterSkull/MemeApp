@@ -12,6 +12,7 @@ var conflictItem = Guid.NewGuid();
 var operation = Guid.NewGuid();
 var createOperation = Guid.NewGuid();
 var parallelItem = Guid.NewGuid();
+var mediaPath = Path.Combine(Path.GetTempPath(), $"memeapp-media-server-{Guid.NewGuid():N}");
 try
 {
     using (var library = new LibraryStore(path))
@@ -70,10 +71,23 @@ try
         Task.Run(() => { using var store = new LibraryStore(path); store.UpdateTags("alice", Guid.NewGuid(), parallelItem, 1, ["base", "b"]); }));
     using (var library = new LibraryStore(path))
         Check(library.Read("alice", parallelItem)!.Value.Tags.SequenceEqual(["a", "b", "base"]), "Parallel updates lost changes");
+    var uploadId = Guid.NewGuid();
+    var uploadBytes = Enumerable.Range(0, 1000).Select(i => (byte)(i % 251)).ToArray();
+    var media = new ChunkedMediaStore(mediaPath, 2000);
+    await media.Append("alice", uploadId, 0, uploadBytes[..500]);
+    // Re-create the service to simulate restarting between chunks.
+    media = new ChunkedMediaStore(mediaPath, 2000);
+    Check(await media.Append("alice", uploadId, 400, uploadBytes[400..]) == 1000, "Partial overlap retry failed");
+    var mediaId = await media.Finish("alice", uploadId);
+    media = new ChunkedMediaStore(mediaPath, 2000);
+    Check(await media.Finish("alice", uploadId) == mediaId, "Completed upload did not survive restart");
+    Check((await media.Read("alice", mediaId, 0, 1000)).SequenceEqual(uploadBytes), "Media did not survive restart");
     Console.WriteLine("PASS: owner-scoped storage, merges, conflicts, resolution, idempotency and restart");
 }
 finally
 {
     if (File.Exists(path))
         File.Delete(path);
+    if (Directory.Exists(mediaPath))
+        Directory.Delete(mediaPath, recursive: true);
 }

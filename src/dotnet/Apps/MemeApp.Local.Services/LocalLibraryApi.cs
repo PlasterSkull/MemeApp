@@ -8,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace MemeApp.Local.Services;
 
 // Test-only adapter; deliberately no Fusion computed caching around authorization.
-public class LocalLibraryApi(IServiceScopeFactory scopes, LocalSessions sessions, LibraryStore library) : ILocalLibraryApi
+public class LocalLibraryApi(IServiceScopeFactory scopes, LocalSessions sessions, LibraryStore library, ChunkedMediaStore media) : ILocalLibraryApi
 {
     public async Task<bool> Register(string username, string email, string password, CancellationToken cancellationToken = default)
     {
@@ -66,12 +66,49 @@ public class LocalLibraryApi(IServiceScopeFactory scopes, LocalSessions sessions
         }
     }
 
+    public async Task<string> List(string token, CancellationToken cancellationToken = default)
+    {
+        var owner = await Owner(token);
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (library)
+            return JsonSerializer.Serialize(library.List(owner));
+    }
+
     public async Task<string> UpdateTags(string token, Guid operationId, Guid itemId, long baseRevision, string[] tags, CancellationToken cancellationToken = default)
     {
         var owner = await Owner(token);
         cancellationToken.ThrowIfCancellationRequested();
         lock (library)
             return JsonSerializer.Serialize(library.UpdateTags(owner, operationId, itemId, baseRevision, tags));
+    }
+
+    public async Task<long> UploadChunk(string token, Guid uploadId, long offset, byte[] chunk, CancellationToken cancellationToken = default)
+        => await media.Append(await Owner(token), uploadId, offset, chunk, cancellationToken);
+
+    public async Task<string> FinishUpload(string token, Guid uploadId, CancellationToken cancellationToken = default)
+        => await media.Finish(await Owner(token), uploadId, cancellationToken);
+
+    public async Task<byte[]> ReadMedia(string token, string mediaId, long offset, int count, CancellationToken cancellationToken = default)
+        => await media.Read(await Owner(token), mediaId, offset, count, cancellationToken);
+
+    public async Task AttachMedia(string token, Guid operationId, Guid itemId, string mediaId, string contentType, string name, CancellationToken cancellationToken = default)
+    {
+        var owner = await Owner(token);
+        await media.Verify(owner, mediaId, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (library)
+            library.AttachMedia(owner, operationId, itemId, new(mediaId, contentType, name));
+    }
+
+    public async Task<string?> GetMediaInfo(string token, Guid itemId, CancellationToken cancellationToken = default)
+    {
+        var owner = await Owner(token);
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (library)
+        {
+            var value = library.ReadMediaInfo(owner, itemId);
+            return value is null ? null : JsonSerializer.Serialize(value);
+        }
     }
 
     private async Task<string> Owner(string token)
