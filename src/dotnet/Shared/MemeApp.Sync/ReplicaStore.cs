@@ -57,6 +57,14 @@ public sealed class ReplicaStore : IDisposable
                         BaseRevision INTEGER NOT NULL, Status TEXT, ResultRevision INTEGER,
                         ResultDeleted INTEGER, ResultTags TEXT,
                         FOREIGN KEY (ItemId) REFERENCES ReplicaItems(Id));
+                    CREATE TABLE IF NOT EXISTS ReplicaDeleteHistoryV2 (
+                        OperationId TEXT PRIMARY KEY NOT NULL, ItemId TEXT NOT NULL,
+                        BaseRevision INTEGER NOT NULL, Status TEXT NOT NULL, ResultRevision INTEGER NOT NULL,
+                        ResultDeleted INTEGER NOT NULL, ResultTags TEXT NOT NULL);
+                    CREATE TABLE IF NOT EXISTS ReplicaDeleteDecisionIntentsV2 (
+                        DecisionId TEXT PRIMARY KEY NOT NULL, OperationId TEXT NOT NULL,
+                        ExpectedRevision INTEGER NOT NULL, Choice TEXT NOT NULL,
+                        FOREIGN KEY (OperationId) REFERENCES ReplicaDeleteHistoryV2(OperationId));
                     """;
                 schema.ExecuteNonQuery();
             }
@@ -67,6 +75,21 @@ public sealed class ReplicaStore : IDisposable
                 Execute(tx, "INSERT INTO ReplicaOwner (Id) VALUES ($owner)", ("$owner", accountId));
             else if (!StringComparer.Ordinal.Equals(accountId, existing))
                 throw new InvalidOperationException("Replica belongs to another account.");
+            // Older replicas stored completed outcomes only in the active table.
+            // Copy rather than move them: no existing blocking or reconciliation state changes.
+            Execute(tx, """
+                INSERT OR IGNORE INTO ReplicaDeleteHistoryV2
+                    (OperationId, ItemId, BaseRevision, Status, ResultRevision, ResultDeleted, ResultTags)
+                SELECT OperationId, ItemId, BaseRevision, Status, ResultRevision, ResultDeleted, ResultTags
+                FROM ReplicaDeletesV2 WHERE Status IS NOT NULL
+                """);
+            using (var mismatch = Command(tx, """
+                SELECT 1 FROM ReplicaDeletesV2 d JOIN ReplicaDeleteHistoryV2 h ON h.OperationId = d.OperationId
+                WHERE d.Status IS NOT NULL AND (d.ItemId IS NOT h.ItemId OR d.BaseRevision IS NOT h.BaseRevision
+                    OR d.Status IS NOT h.Status OR d.ResultRevision IS NOT h.ResultRevision
+                    OR d.ResultDeleted IS NOT h.ResultDeleted OR d.ResultTags IS NOT h.ResultTags) LIMIT 1
+                """))
+                if (mismatch.ExecuteScalar() is not null) throw new InvalidDataException("Delete history disagrees with active outcome.");
             tx.Commit();
         }
         catch
@@ -155,6 +178,27 @@ public sealed class ReplicaStore : IDisposable
         ArgumentNullException.ThrowIfNull(result);
         var tags = Encode(result.Tags);
         using var tx = _db.BeginTransaction();
+        using (var history = Command(tx, "SELECT ItemId, BaseRevision, Status, ResultRevision, ResultDeleted, ResultTags FROM ReplicaDeleteHistoryV2 WHERE OperationId = $op", ("$op", Id(result.OperationId))))
+        using (var stored = history.ExecuteReader())
+        {
+            if (stored.Read())
+            {
+                if (stored.GetString(0) != Id(result.ItemId) || stored.GetInt64(1) != result.BaseRevision ||
+                    stored.GetString(2) != result.Status || stored.GetInt64(3) != result.Revision ||
+                    (stored.GetInt64(4) != 0) != result.Deleted || stored.GetString(5) != tags)
+                    throw new InvalidOperationException("Delete outcome changed.");
+                stored.Close();
+                using (var active = Command(tx, """
+                    SELECT 1 FROM ReplicaDeletesV2 WHERE OperationId = $op AND
+                        (ItemId IS NOT $item OR BaseRevision IS NOT $base OR Status IS NOT $status
+                        OR ResultRevision IS NOT $revision OR ResultDeleted IS NOT $deleted OR ResultTags IS NOT $tags)
+                    """, ("$op", Id(result.OperationId)), ("$item", Id(result.ItemId)), ("$base", result.BaseRevision),
+                    ("$status", result.Status), ("$revision", result.Revision), ("$deleted", result.Deleted ? 1 : 0), ("$tags", tags)))
+                    if (active.ExecuteScalar() is not null) throw new InvalidDataException("Delete history disagrees with active outcome.");
+                tx.Commit();
+                return;
+            }
+        }
         using var query = Command(tx, "SELECT ItemId, BaseRevision, Status, ResultRevision, ResultDeleted, ResultTags FROM ReplicaDeletesV2 WHERE OperationId = $op", ("$op", Id(result.OperationId)));
         using var reader = query.ExecuteReader();
         if (!reader.Read() || reader.GetString(0) != Id(result.ItemId) || reader.GetInt64(1) != result.BaseRevision)
@@ -165,6 +209,13 @@ public sealed class ReplicaStore : IDisposable
                 (reader.GetInt64(4) != 0) != result.Deleted || reader.GetString(5) != tags)
                 throw new InvalidOperationException("Delete outcome changed.");
             reader.Close();
+            // A legacy process may have completed the active row after this
+            // instance migrated. Repair history in the same transaction.
+            Execute(tx, """
+                INSERT INTO ReplicaDeleteHistoryV2 (OperationId, ItemId, BaseRevision, Status, ResultRevision, ResultDeleted, ResultTags)
+                VALUES ($op, $item, $base, $status, $revision, $deleted, $tags)
+                """, ("$op", Id(result.OperationId)), ("$item", Id(result.ItemId)), ("$base", result.BaseRevision),
+                ("$status", result.Status), ("$revision", result.Revision), ("$deleted", result.Deleted ? 1 : 0), ("$tags", tags));
             tx.Commit();
             return;
         }
@@ -191,17 +242,62 @@ public sealed class ReplicaStore : IDisposable
             throw new InvalidDataException("Live conflict disagrees with tombstone.");
         Execute(tx, "UPDATE ReplicaDeletesV2 SET Status = $status, ResultRevision = $revision, ResultDeleted = $deleted, ResultTags = $tags WHERE OperationId = $op",
             ("$status", result.Status), ("$revision", result.Revision), ("$deleted", result.Deleted ? 1 : 0), ("$tags", tags), ("$op", Id(result.OperationId)));
+        Execute(tx, """
+            INSERT INTO ReplicaDeleteHistoryV2 (OperationId, ItemId, BaseRevision, Status, ResultRevision, ResultDeleted, ResultTags)
+            VALUES ($op, $item, $base, $status, $revision, $deleted, $tags)
+            """, ("$op", Id(result.OperationId)), ("$item", Id(result.ItemId)), ("$base", result.BaseRevision),
+            ("$status", result.Status), ("$revision", result.Revision), ("$deleted", result.Deleted ? 1 : 0), ("$tags", tags));
         tx.Commit();
     });
 
     public ReplicaDeleteResultV2[] DeleteResultsV2() => Locked(() =>
     {
         using var command = _db.CreateCommand();
-        command.CommandText = "SELECT OperationId, ItemId, BaseRevision, Status, ResultRevision, ResultDeleted, ResultTags FROM ReplicaDeletesV2 WHERE Status IS NOT NULL ORDER BY ItemId";
+        command.CommandText = "SELECT OperationId, ItemId, BaseRevision, Status, ResultRevision, ResultDeleted, ResultTags FROM ReplicaDeleteHistoryV2 ORDER BY ItemId, OperationId";
         using var reader = command.ExecuteReader();
         var result = new List<ReplicaDeleteResultV2>();
         while (reader.Read()) result.Add(new(Guid.Parse(reader.GetString(0)), Guid.Parse(reader.GetString(1)), reader.GetInt64(2),
             reader.GetString(3), reader.GetInt64(4), reader.GetInt64(5) != 0, Decode(reader.GetString(6))));
+        return result.ToArray();
+    });
+
+    // Recording an intent does not resolve a conflict, authorize a later action, or
+    // establish a CAS: a future resolver must revalidate all local and remote state.
+    public void RecordDeleteDecisionIntentV2(Guid decisionId, Guid operationId, long expectedRevision, string choice) => Locked(() =>
+    {
+        if (decisionId == Guid.Empty || operationId == Guid.Empty || expectedRevision < 1 ||
+            choice is not ("keep" or "delete-latest"))
+            throw new ArgumentException("Invalid decision intent.");
+        using var tx = _db.BeginTransaction();
+        using (var prior = Command(tx, "SELECT OperationId, ExpectedRevision, Choice FROM ReplicaDeleteDecisionIntentsV2 WHERE DecisionId = $id", ("$id", Id(decisionId))))
+        using (var reader = prior.ExecuteReader())
+        {
+            if (reader.Read())
+            {
+                if (reader.GetString(0) != Id(operationId) || reader.GetInt64(1) != expectedRevision || reader.GetString(2) != choice)
+                    throw new InvalidOperationException("Decision id was already used with different content.");
+                reader.Close();
+                tx.Commit();
+                return;
+            }
+        }
+        using (var outcome = Command(tx, "SELECT 1 FROM ReplicaDeleteHistoryV2 WHERE OperationId = $op AND Status = 'conflict' AND ResultRevision = $revision",
+            ("$op", Id(operationId)), ("$revision", expectedRevision)))
+            if (outcome.ExecuteScalar() is null) throw new InvalidOperationException("Matching deletion conflict not found.");
+        Execute(tx, "INSERT INTO ReplicaOperationIds (Id) VALUES ($id)", ("$id", Id(decisionId)));
+        Execute(tx, "INSERT INTO ReplicaDeleteDecisionIntentsV2 (DecisionId, OperationId, ExpectedRevision, Choice) VALUES ($id, $op, $revision, $choice)",
+            ("$id", Id(decisionId)), ("$op", Id(operationId)), ("$revision", expectedRevision), ("$choice", choice));
+        tx.Commit();
+    });
+
+    public ReplicaDeleteDecisionIntentV2[] DeleteDecisionIntentsV2() => Locked(() =>
+    {
+        using var command = _db.CreateCommand();
+        command.CommandText = "SELECT DecisionId, OperationId, ExpectedRevision, Choice FROM ReplicaDeleteDecisionIntentsV2 ORDER BY DecisionId";
+        using var reader = command.ExecuteReader();
+        var result = new List<ReplicaDeleteDecisionIntentV2>();
+        while (reader.Read())
+            result.Add(new(Guid.Parse(reader.GetString(0)), Guid.Parse(reader.GetString(1)), reader.GetInt64(2), reader.GetString(3)));
         return result.ToArray();
     });
 

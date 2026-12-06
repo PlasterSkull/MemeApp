@@ -3,6 +3,7 @@ using System.Text.Json;
 using MemeApp.Local.Contracts;
 using MemeApp.Sync;
 using MemeApp.Sync.Client;
+using Microsoft.Data.Sqlite;
 
 static void Check(bool value, string message)
 {
@@ -110,6 +111,98 @@ try
         deletes.CompleteDeleteV2(new(op.OperationId, id, 1, "conflict", 2, false, ["remote"]));
         Check(deletes.Read(id)!.DesiredTags.Contains("local") && deletes.DeleteResultsV2().Single().Tags.Contains("remote"),
             "Deletion conflict lost work");
+    }
+    // Simulate an old database and a future reconciler retiring an active slot.
+    // This test-only SQL does not implement a resolution or send a delete.
+    var historyPath = Path.Combine(root, "delete-history.sqlite");
+    var historyItem = Guid.NewGuid();
+    ReplicaDeleteResultV2 firstOutcome;
+    var decisionId = Guid.NewGuid();
+    using (var deletes = new ReplicaStore(historyPath, "owner"))
+    {
+        await deletes.InstallSnapshotV2Async([new(historyItem, 1, false, ["base"], null)]);
+        var op = deletes.PrepareDeleteV2(historyItem);
+        firstOutcome = new(op.OperationId, historyItem, 1, "conflict", 2, false, ["remote"]);
+        deletes.CompleteDeleteV2(firstOutcome);
+    }
+    using (var db = new SqliteConnection($"Data Source={historyPath};Pooling=False"))
+    {
+        db.Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "DROP TABLE ReplicaDeleteDecisionIntentsV2; DROP TABLE ReplicaDeleteHistoryV2;";
+        cmd.ExecuteNonQuery();
+    }
+    using (var deletes = new ReplicaStore(historyPath, "owner"))
+    {
+        Check(deletes.DeleteResultsV2().Single().OperationId == firstOutcome.OperationId, "Old outcome was not migrated");
+        deletes.CompleteDeleteV2(firstOutcome);
+        deletes.RecordDeleteDecisionIntentV2(decisionId, firstOutcome.OperationId, 2, "keep");
+        deletes.RecordDeleteDecisionIntentV2(decisionId, firstOutcome.OperationId, 2, "keep");
+        try { deletes.RecordDeleteDecisionIntentV2(decisionId, firstOutcome.OperationId, 2, "delete-latest"); throw new Exception("Decision mismatch accepted"); }
+        catch (InvalidOperationException) { }
+        Check(deletes.Read(historyItem)!.ServerRevision == 1 && deletes.PendingDeletesV2().Length == 0,
+            "Recording decision performed a resolution");
+    }
+    using (var db = new SqliteConnection($"Data Source={historyPath};Pooling=False"))
+    {
+        db.Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = "DELETE FROM ReplicaDeletesV2;";
+        cmd.ExecuteNonQuery();
+    }
+    ReplicaDeleteResultV2 secondOutcome;
+    using (var deletes = new ReplicaStore(historyPath, "owner"))
+    {
+        deletes.RecordDeleteDecisionIntentV2(decisionId, firstOutcome.OperationId, 2, "keep");
+        var op = deletes.PrepareDeleteV2(historyItem);
+        secondOutcome = new(op.OperationId, historyItem, 1, "conflict", 3, false, ["newer"]);
+        deletes.CompleteDeleteV2(secondOutcome);
+        deletes.CompleteDeleteV2(firstOutcome);
+        try { deletes.CompleteDeleteV2(firstOutcome with { Revision = 4 }); throw new Exception("Historical mismatch accepted"); }
+        catch (InvalidOperationException) { }
+        Check(deletes.DeleteResultsV2().Length == 2, "Sequential history missing");
+    }
+    using (var deletes = new ReplicaStore(historyPath, "owner"))
+    {
+        deletes.CompleteDeleteV2(firstOutcome);
+        deletes.CompleteDeleteV2(secondOutcome);
+        deletes.RecordDeleteDecisionIntentV2(decisionId, firstOutcome.OperationId, 2, "keep");
+        Check(deletes.DeleteResultsV2().Length == 2, "History lost after restart");
+        Check(deletes.DeleteDecisionIntentsV2().Single() == new ReplicaDeleteDecisionIntentV2(decisionId, firstOutcome.OperationId, 2, "keep"),
+            "Decision intent lost after restart");
+    }
+    // An old process can complete an active row after the new instance opened
+    // and migrated. Matching retries must repair history without reopening it.
+    var oldWriterPath = Path.Combine(root, "delete-old-writer.sqlite");
+    var oldWriterItem = Guid.NewGuid();
+    ReplicaDeleteResultV2 oldWriterOutcome;
+    using (var deletes = new ReplicaStore(oldWriterPath, "owner"))
+    {
+        await deletes.InstallSnapshotV2Async([new(oldWriterItem, 1, false, ["base"], null)]);
+        var op = deletes.PrepareDeleteV2(oldWriterItem);
+        oldWriterOutcome = new(op.OperationId, oldWriterItem, 1, "conflict", 2, false, ["remote"]);
+        using (var db = new SqliteConnection($"Data Source={oldWriterPath};Pooling=False"))
+        {
+            db.Open();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = """
+                UPDATE ReplicaDeletesV2 SET Status = 'conflict', ResultRevision = 2,
+                    ResultDeleted = 0, ResultTags = '["remote"]' WHERE OperationId = $op
+                """;
+            cmd.Parameters.AddWithValue("$op", op.OperationId.ToString("D"));
+            cmd.ExecuteNonQuery();
+        }
+        try { deletes.CompleteDeleteV2(oldWriterOutcome with { Tags = ["wrong"] }); throw new Exception("Old writer mismatch accepted"); }
+        catch (InvalidOperationException) { }
+        Check(deletes.DeleteResultsV2().Length == 0, "Mismatch wrote history");
+        deletes.CompleteDeleteV2(oldWriterOutcome);
+        Check(deletes.DeleteResultsV2().Single().OperationId == op.OperationId, "Old writer outcome not repaired");
+        deletes.CompleteDeleteV2(oldWriterOutcome);
+    }
+    using (var deletes = new ReplicaStore(oldWriterPath, "owner"))
+    {
+        deletes.CompleteDeleteV2(oldWriterOutcome);
+        Check(deletes.DeleteResultsV2().Single().Tags.SequenceEqual(["remote"]), "Repaired history lost after restart");
     }
     // A later snapshot may arrive before the immutable response to an earlier
     // delete. Record the older live conflict without replacing the tombstone.
