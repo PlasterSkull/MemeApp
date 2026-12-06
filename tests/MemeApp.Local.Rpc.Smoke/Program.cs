@@ -105,6 +105,7 @@ try
         const string password = "Pass123456!x";
         Check(await api.Register("alice", "alice@example.test", password, ct), "Alice registration failed");
         Check(await api.Login("alice", password, ct) is null, "Unconfirmed login succeeded");
+        await api.ResendConfirmation("alice@example.test", ct);
         var aliceMail = mailbox.Get("alice@example.test");
         Check(await api.Confirm(aliceMail.UserId, aliceMail.Token, ct), "Alice confirmation failed");
         var alice = await api.Login("ALICE", password, ct) ?? throw new Exception("Alice login failed");
