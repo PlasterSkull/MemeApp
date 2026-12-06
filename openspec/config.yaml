@@ -1,0 +1,13 @@
+schema: spec-driven
+
+context: |
+  Follow CLAUDE.md and the relevant .claude/knowledge indexes.
+  Classify each change as Client, Server, Infrastructure, or multiple categories.
+  Keep change directories directly under openspec/changes/ and use a lowercase
+  category prefix (for example client-library-search); use a descriptive
+  cross-cutting name when several categories apply.
+  Organize capability specs under lowercase category paths, for example
+  openspec/specs/client/gallery/spec.md; use matching nested paths under
+  each change's specs/ for deltas. For a new capability, include a real
+  Purpose section in its delta so the archived main spec passes strict validation.
+  Preserve existing user instructions and unrelated working-tree changes.

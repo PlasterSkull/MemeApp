@@ -1,0 +1,8 @@
+{
+  "name": "memeapp-openspec-tooling",
+  "private": true,
+  "description": "Project-local OpenSpec CLI for MemeApp",
+  "devDependencies": {
+    "@fission-ai/openspec": "2.3.0"
+  }
+}
