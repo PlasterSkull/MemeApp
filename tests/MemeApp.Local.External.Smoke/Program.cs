@@ -37,6 +37,7 @@ else
     var fusion = services.AddFusion();
     fusion.Rpc.AddWebSocketClient("http://127.0.0.1:35544/");
     fusion.AddClient<ILocalLibraryApi>();
+    services.AddLocalRpcFormats();
     provider = services.BuildServiceProvider();
 }
 await using var ownedProvider = provider;
@@ -53,6 +54,9 @@ if (mode is "--verify-ui" or "--change-ui" or "--verify-media-ui")
         var types = entries.Select(x => x.GetProperty("Media").GetProperty("ContentType").GetString()).ToArray();
         if (entries.Length != 3 || !types.Contains("image/gif") || !types.Contains("video/mp4"))
             throw new Exception("Test GIF or video metadata missing");
+        var video = entries.Single(x => x.GetProperty("Media").GetProperty("ContentType").GetString() == "video/mp4");
+        if (!video.GetProperty("Tags").EnumerateArray().Any(x => x.GetString() == "during-upload"))
+            throw new Exception("Edit made during media upload was not synchronized");
         foreach (var entry in entries)
         {
             var id = entry.GetProperty("Media").GetProperty("MediaId").GetString()!;
@@ -75,7 +79,8 @@ if (mode is "--verify-ui" or "--change-ui" or "--verify-media-ui")
         Console.WriteLine("PASS: concurrent server tag change");
         return;
     }
-    if (entries.Length != 1 || !entries[0].GetProperty("Tags").EnumerateArray().Any(x => x.GetString() == "offline-tag"))
+    if (entries.Length != 1 || !entries[0].GetProperty("Tags").EnumerateArray().Any(x => x.GetString() == "offline-tag")
+        || !entries[0].GetProperty("Tags").EnumerateArray().Any(x => x.GetString() == "after-conflict"))
         throw new Exception("Offline UI edit was not received by the server");
     var media = entries[0].GetProperty("Media").GetProperty("MediaId").GetString()!;
     if ((await api.ReadMedia(session, media, 0, 1000, ct)).Length == 0)

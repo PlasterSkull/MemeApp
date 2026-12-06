@@ -24,6 +24,11 @@ $app = $null
 try {
     & $ffmpeg.Source -hide_banner -loglevel error -f lavfi -i 'color=c=red:s=32x32:r=4:d=1' -c:v libx264 -pix_fmt yuv420p -movflags +faststart $video
     if ($LASTEXITCODE -ne 0) { throw 'Test video generation failed.' }
+    # Keep a playable MP4 and append synthetic padding to exercise a file larger than the old 8 MB cap.
+    $padding = New-Object byte[] 1048576
+    $stream = [IO.File]::Open($video, [IO.FileMode]::Append, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    try { for ($i = 0; $i -lt 9; $i++) { $stream.Write($padding, 0, $padding.Length) } }
+    finally { $stream.Dispose() }
     & $ffmpeg.Source -hide_banner -loglevel error -f lavfi -i 'color=c=blue:s=32x32:r=4:d=1' $gif
     if ($LASTEXITCODE -ne 0) { throw 'Test GIF generation failed.' }
     $serverExe = Resolve-Path 'src/dotnet/Apps/MemeApp.Local.Server/bin/Debug/net10.0/MemeApp.Local.Server.exe'

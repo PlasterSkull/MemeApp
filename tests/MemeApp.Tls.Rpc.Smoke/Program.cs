@@ -42,6 +42,7 @@ try
     var fusion = builder.Services.AddFusion(RpcServiceMode.Server);
     fusion.AddWebServer();
     fusion.AddService<ILocalLibraryApi, LocalLibraryApi>(RpcServiceMode.Server);
+    builder.Services.AddLocalRpcFormats();
     await using var app = builder.Build();
     await using (var scope = app.Services.CreateAsyncScope())
         await scope.ServiceProvider.GetRequiredService<AccountsDbContext>().Database.EnsureCreatedAsync();

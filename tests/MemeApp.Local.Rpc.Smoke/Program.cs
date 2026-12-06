@@ -77,6 +77,7 @@ try
     var serverFusion = builder.Services.AddFusion(RpcServiceMode.Server);
     serverFusion.AddWebServer();
     serverFusion.AddService<ILocalLibraryApi, LocalLibraryApi>(RpcServiceMode.Server);
+    builder.Services.AddLocalRpcFormats();
     await using var app = builder.Build();
     await using (var scope = app.Services.CreateAsyncScope())
         await scope.ServiceProvider.GetRequiredService<AccountsDbContext>().Database.EnsureCreatedAsync();
@@ -94,6 +95,7 @@ try
             var clientFusion = clientServices.AddFusion();
             clientFusion.Rpc.AddWebSocketClient(app.Urls.Single());
             clientFusion.AddClient<ILocalLibraryApi>();
+            clientServices.AddLocalRpcFormats();
 #pragma warning disable ASP0000 // Independent test clients must not share the server's service provider.
             return clientServices.BuildServiceProvider();
 #pragma warning restore ASP0000
@@ -274,11 +276,11 @@ try
         await ExpectDenied<UnauthorizedAccessException>(() => api.Read(newAlice, item, ct));
         using (var attacker = new ClientWebSocket())
         {
-            var address = new UriBuilder(app.Urls.Single()) { Scheme = "ws", Path = "/rpc/ws", Query = "f=mempack6&clientId=oversized-test" }.Uri;
+            var address = new UriBuilder(app.Urls.Single()) { Scheme = "ws", Path = "/rpc/ws", Query = "f=json5np&clientId=oversized-test" }.Uri;
             await attacker.ConnectAsync(address, ct);
             var oversized = new byte[300_000];
-            await attacker.SendAsync(oversized, WebSocketMessageType.Binary, false, ct);
-            try { await attacker.SendAsync(oversized, WebSocketMessageType.Binary, true, ct); }
+            await attacker.SendAsync(oversized, WebSocketMessageType.Text, false, ct);
+            try { await attacker.SendAsync(oversized, WebSocketMessageType.Text, true, ct); }
             catch (WebSocketException) { }
             var until = DateTime.UtcNow.AddSeconds(5);
             while (Volatile.Read(ref rejectedFrames) == 0 && DateTime.UtcNow < until)

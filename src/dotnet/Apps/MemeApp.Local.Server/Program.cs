@@ -52,10 +52,11 @@ builder.Services.AddMemeAccounts();
 builder.Services.AddSingleton<IAccountMailSender>(new DisposableMailbox(mailbox));
 builder.Services.AddSingleton(_ => new LocalSessions(Path.Combine(root, "sessions.sqlite")));
 builder.Services.AddSingleton(_ => new LibraryStore(Path.Combine(root, "library.sqlite")));
-builder.Services.AddSingleton(_ => new ChunkedMediaStore(Path.Combine(root, "media"), 8_000_000));
+builder.Services.AddSingleton(_ => new ChunkedMediaStore(Path.Combine(root, "media"), 256_000_000));
 var fusion = builder.Services.AddFusion(RpcServiceMode.Server);
 fusion.AddWebServer();
 fusion.AddService<ILocalLibraryApi, LocalLibraryApi>(RpcServiceMode.Server);
+builder.Services.AddLocalRpcFormats();
 await using var app = builder.Build();
 await using (var scope = app.Services.CreateAsyncScope())
     await scope.ServiceProvider.GetRequiredService<AccountsDbContext>().Database.EnsureCreatedAsync();

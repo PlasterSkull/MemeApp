@@ -37,25 +37,27 @@ try
     string mediaId;
     string firstToken;
     const string password = "Pass123456!x";
+    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+    var ct = deadline.Token;
     await using (var host = await Harness.Start(directory, mailbox, protection))
     await using (var client = Harness.Client(host.Urls.Single()))
     {
         var api = client.GetRequiredService<ILocalLibraryApi>();
-        Check(await api.Register("alice", "alice@example.test", password), "Registration failed");
-        Check(await api.Confirm(mailbox.UserId!, mailbox.Token!), "Confirmation failed");
-        var token = await api.Login("alice", password) ?? throw new Exception("Login failed");
+        Check(await api.Register("alice", "alice@example.test", password, ct), "Registration failed");
+        Check(await api.Confirm(mailbox.UserId!, mailbox.Token!, ct), "Confirmation failed");
+        var token = await api.Login("alice", password, ct) ?? throw new Exception("Login failed");
         firstToken = token;
         var upload = Guid.NewGuid();
-        mediaId = await new MediaTransfer(api, localMedia, 1_000_000).Upload(token, upload, new MemoryStream(bytes));
-        await api.Create(token, Guid.NewGuid(), item, ["before"]);
-        await api.AttachMedia(token, Guid.NewGuid(), item, mediaId, "image/gif", "sample.gif");
-        await api.Create(token, Guid.NewGuid(), rename, ["old"]);
-        await api.AttachMedia(token, Guid.NewGuid(), rename, mediaId, "image/gif", "rename.gif");
+        mediaId = await new MediaTransfer(api, localMedia, 1_000_000).Upload(token, upload, new MemoryStream(bytes), ct);
+        await api.Create(token, Guid.NewGuid(), item, ["before"], ct);
+        await api.AttachMedia(token, Guid.NewGuid(), item, mediaId, "image/gif", "sample.gif", ct);
+        await api.Create(token, Guid.NewGuid(), rename, ["old"], ct);
+        await api.AttachMedia(token, Guid.NewGuid(), rename, mediaId, "image/gif", "rename.gif", ct);
         using var replica = new ReplicaStore(localPath, "server/alice");
-        await new ReplicaDownload(api, replica, localMedia, 1_000_000).Pull(token);
+        await new ReplicaDownload(api, replica, localMedia, 1_000_000).Pull(token, ct);
         Check(replica.ReadMedia(item)?.MediaId == mediaId, "Initial replica incomplete");
         using var second = new ReplicaStore(secondPath, "server/alice");
-        await new ReplicaDownload(api, second, secondMedia, 1_000_000).Pull(token);
+        await new ReplicaDownload(api, second, secondMedia, 1_000_000).Pull(token, ct);
     }
 
     // The test server and both of its RPC transport and client have actually stopped here.
@@ -79,23 +81,23 @@ try
         var api = client.GetRequiredService<ILocalLibraryApi>();
         var token = firstToken;
         using var replica = new ReplicaStore(localPath, "server/alice");
-        Check(await new ReplicaSynchronizer(api, replica, localMedia, 1_000_000).Synchronize(token), "Synchronization conflicted");
+        Check(await new ReplicaSynchronizer(api, replica, localMedia, 1_000_000).Synchronize(token, ct), "Synchronization conflicted");
         using var second = new ReplicaStore(secondPath, "server/alice");
         var syncSecond = new ReplicaSynchronizer(api, second, secondMedia, 1_000_000);
-        Check(!await syncSecond.Synchronize(token), "Concurrent rename did not conflict");
+        Check(!await syncSecond.Synchronize(token, ct), "Concurrent rename did not conflict");
         var conflict = second.Conflicts().Single(x => !x.Resolved);
         Check(conflict.Local.SequenceEqual(["rename-b"]) && conflict.Remote.SequenceEqual(["rename-a"]), "Conflict versions lost");
         second.Resolve(conflict.OperationId, ["chosen"]);
-        Check(await syncSecond.Synchronize(token), "Conflict resolution failed");
-        var itemJson = await api.Read(token, item);
+        Check(await syncSecond.Synchronize(token, ct), "Conflict resolution failed");
+        var itemJson = await api.Read(token, item, ct);
         Check(itemJson?.Contains("offline-a") == true && itemJson.Contains("offline-b"), "Independent offline edits not merged");
-        Check((await api.Read(token, addedOffline))?.Contains("new-offline") == true, "Offline creation not uploaded");
-        Check(JsonDocument.Parse(await api.List(token)).RootElement.GetArrayLength() == 3, "Library count incorrect");
+        Check((await api.Read(token, addedOffline, ct))?.Contains("new-offline") == true, "Offline creation not uploaded");
+        Check(JsonDocument.Parse(await api.List(token, ct)).RootElement.GetArrayLength() == 3, "Library count incorrect");
         Check(replica.NewItems().Length == 0 && replica.ReadMedia(addedOffline)?.MediaId == mediaId, "Replica publication not recorded");
-        await api.RequestPasswordReset("alice@example.test");
-        Check(await api.ResetPassword(mailbox.UserId!, mailbox.Token!, "NewPass12345!x"), "Password reset failed");
+        await api.RequestPasswordReset("alice@example.test", ct);
+        Check(await api.ResetPassword(mailbox.UserId!, mailbox.Token!, "NewPass12345!x", ct), "Password reset failed");
         var revoked = false;
-        try { await api.Read(token, item); }
+        try { await api.Read(token, item, ct); }
         catch (UnauthorizedAccessException) { revoked = true; }
         Check(revoked, "Persisted session survived password reset");
     }
@@ -124,6 +126,7 @@ static class Harness
         var fusion = builder.Services.AddFusion(RpcServiceMode.Server);
         fusion.AddWebServer();
         fusion.AddService<ILocalLibraryApi, LocalLibraryApi>(RpcServiceMode.Server);
+        builder.Services.AddLocalRpcFormats();
         var app = builder.Build();
         await using (var scope = app.Services.CreateAsyncScope())
             await scope.ServiceProvider.GetRequiredService<AccountsDbContext>().Database.EnsureCreatedAsync();
@@ -141,6 +144,7 @@ static class Harness
         var fusion = services.AddFusion();
         fusion.Rpc.AddWebSocketClient(address);
         fusion.AddClient<ILocalLibraryApi>();
+        services.AddLocalRpcFormats();
 #pragma warning disable ASP0000 // The test client is intentionally separate from the server DI container.
         return services.BuildServiceProvider();
 #pragma warning restore ASP0000

@@ -5,10 +5,10 @@
              xmlns:components="clr-namespace:MemeApp.Apps.Mobile.Components"
              x:Class="MemeApp.Apps.Mobile.MainPage">
 
-    <BlazorWebView x:Name="blazorWebView" HostPage="wwwroot/index.html">
+    <local:LocalMediaWebView x:Name="blazorWebView" HostPage="wwwroot/index.html">
         <BlazorWebView.RootComponents>
             <RootComponent Selector="#app" ComponentType="{x:Type components:Routes}" />
         </BlazorWebView.RootComponents>
-    </BlazorWebView>
+    </local:LocalMediaWebView>
 
 </ContentPage>

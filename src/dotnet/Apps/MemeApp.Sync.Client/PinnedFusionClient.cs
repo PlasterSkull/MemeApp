@@ -44,6 +44,7 @@ public static class PinnedFusionClient
             },
         });
         fusion.AddClient<ILocalLibraryApi>();
+        services.AddLocalRpcFormats();
         return services.BuildServiceProvider();
     }
 }

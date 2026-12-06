@@ -44,8 +44,12 @@
 else
 {
     <p>@(token is null ? "Офлайн: для синхронизации войдите заново." : "Сохранён тестовый токен; синхронизация запускается автоматически, пока сессия действительна.")</p>
-    <button @onclick="Synchronize" disabled="@(busy || token is null)">Синхронизировать</button>
-    <button @onclick="Close" disabled="@busy">Закрыть библиотеку</button>
+    <button @onclick="Synchronize" disabled="@(busy || syncing || token is null)">Синхронизировать</button>
+    @if (syncing)
+    {
+        <button @onclick="CancelSync">Отменить синхронизацию</button>
+    }
+    <button @onclick="Close" disabled="@(busy || syncing)">Закрыть библиотеку</button>
     <label for="prototype-tags">Теги нового файла через запятую</label>
     <input id="prototype-tags" @bind="newTags" />
     <InputFile OnChange="Import" disabled="@busy" accept="image/png,image/jpeg,image/gif,video/mp4,video/webm" />
@@ -54,13 +58,14 @@ else
     <input id="prototype-search" @bind="search" @bind:event="oninput" />
     @foreach (var conflict in replica.Conflicts().Where(x => !x.Resolved))
     {
+        var currentLocal = replica.Read(conflict.ItemId)?.DesiredTags ?? conflict.Local;
         <section>
-            <strong>Конфликт тегов</strong>
-            <p>Локально: @string.Join(", ", conflict.Local)</p>
+            <strong>Конфликт тегов: @(replica.ReadMedia(conflict.ItemId)?.Name ?? conflict.ItemId.ToString())</strong>
+            <p>Локально: @string.Join(", ", currentLocal)</p>
             <p>На сервере: @string.Join(", ", conflict.Remote)</p>
-            <button @onclick="() => Resolve(conflict, conflict.Local)" disabled="@busy">Оставить локальные</button>
+            <button @onclick="() => Resolve(conflict, currentLocal)" disabled="@busy">Оставить локальные</button>
             <button @onclick="() => Resolve(conflict, conflict.Remote)" disabled="@busy">Оставить серверные</button>
-            <button @onclick="() => Resolve(conflict, conflict.Local.Concat(conflict.Remote).Distinct(StringComparer.OrdinalIgnoreCase).ToArray())" disabled="@busy">Объединить</button>
+            <button @onclick="() => Resolve(conflict, currentLocal.Concat(conflict.Remote).Distinct(StringComparer.OrdinalIgnoreCase).ToArray())" disabled="@busy">Объединить</button>
         </section>
     }
     <div class="gallery">
@@ -91,6 +96,7 @@ else
 <p role="status">@status</p>
 
 @code {
+    private const long MaxMediaBytes = 256_000_000;
     private sealed record DisplayEntry(Guid Id, string Name, string ContentType, string Uri, string[] Tags);
     private ServiceProvider? client;
     private ILocalLibraryApi? api;
@@ -104,10 +110,13 @@ else
     private string newTags = "", search = "", editTags = "";
     private Guid? editing;
     private bool busy;
+    private bool syncing;
     private List<DisplayEntry> entries = [];
     private readonly CancellationTokenSource stop = new();
     private readonly SemaphoreSlim synchronization = new(1, 1);
     private Task? background;
+    private Task? activeSync;
+    private CancellationTokenSource? activeSyncCancellation;
 
     protected override void OnInitialized()
     {
@@ -121,6 +130,7 @@ else
         var fusion = services.AddFusion();
         fusion.Rpc.AddWebSocketClient("http://127.0.0.1:35544/");
         fusion.AddClient<ILocalLibraryApi>();
+        services.AddLocalRpcFormats();
         client = services.BuildServiceProvider();
         api = client.GetRequiredService<ILocalLibraryApi>();
         selectedPin = null;
@@ -139,12 +149,12 @@ else
     private static string SessionKey(string account) => "memeapp-test-session-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(account)));
     private static bool IsIsolatedTest => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MEMEAPP_TEST_ISOLATED_ROOT"));
 
-    private async Task Run(Func<CancellationToken, Task> action)
+    private async Task Run(Func<CancellationToken, Task> action, TimeSpan? limit = null)
     {
         if (busy) return;
         busy = true;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        timeout.CancelAfter(limit ?? TimeSpan.FromSeconds(30));
         try { await action(timeout.Token); }
         catch (OperationCanceledException) { status = "Время запроса истекло или операция отменена; проверьте состояние перед повтором."; }
         catch (Exception) { status = "Операция не выполнена или её результат неизвестен. Проверьте тестовый сервер и данные."; }
@@ -196,10 +206,11 @@ else
         try
         {
             var folder = Path.Combine(root, "media");
-            if (!await new ReplicaSynchronizer(api, candidate, folder, 8_000_000).Synchronize(signedIn, ct))
+            if (!await new ReplicaSynchronizer(api, candidate, folder, MaxMediaBytes).Synchronize(signedIn, ct))
                 status = "Обнаружен конфликт; выберите вариант.";
             replica = candidate;
             mediaDirectory = folder;
+            PrototypeMediaProvider.Open(folder);
             token = signedIn;
             if (!IsIsolatedTest)
             {
@@ -214,11 +225,11 @@ else
         }
         catch
         {
-            if (ReferenceEquals(replica, candidate)) { replica = null; mediaDirectory = null; token = null; entries = []; }
+            if (ReferenceEquals(replica, candidate)) { replica = null; mediaDirectory = null; token = null; entries = []; PrototypeMediaProvider.Close(); }
             candidate.Dispose();
             throw;
         }
-    });
+    }, TimeSpan.FromMinutes(30));
 
     private Task OpenOffline() => Run(async ct =>
     {
@@ -247,26 +258,50 @@ else
         if (!File.Exists(path)) { status = "Локальная библиотека отсутствует; войдите заново."; return; }
         replica = new ReplicaStore(path, account);
         mediaDirectory = Path.Combine(root, "media");
+        PrototypeMediaProvider.Open(mediaDirectory);
         try { token = await SecureStorage.Default.GetAsync(SessionKey(account)); }
         catch (Exception) { token = null; }
         try { await Refresh(); }
-        catch { replica.Dispose(); replica = null; mediaDirectory = null; token = null; entries = []; throw; }
+        catch { replica.Dispose(); replica = null; mediaDirectory = null; token = null; entries = []; PrototypeMediaProvider.Close(); throw; }
         if (token is not null) background ??= Background();
         status = token is null ? "Офлайн-библиотека открыта; для синхронизации войдите заново." : "Офлайн-библиотека открыта; будет выполнена попытка синхронизации.";
     });
 
-    private Task Synchronize() => Run(async ct =>
+    private Task Synchronize()
     {
-        if (token is null || replica is null || mediaDirectory is null) return;
-        await synchronization.WaitAsync(ct);
+        if (syncing || token is null || replica is null || mediaDirectory is null)
+            return Task.CompletedTask;
+        return activeSync = SynchronizeCore();
+    }
+
+    private async Task SynchronizeCore()
+    {
+        syncing = true;
+        status = "Синхронизация…";
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+        activeSyncCancellation = timeout;
+        timeout.CancelAfter(TimeSpan.FromMinutes(30));
         try
         {
-            var success = await new ReplicaSynchronizer(api!, replica, mediaDirectory, 8_000_000).Synchronize(token, ct);
-            await Refresh();
-            status = success ? "Тестовая синхронизация завершена." : "Есть конфликт: выберите вариант.";
+            await synchronization.WaitAsync(timeout.Token);
+            try
+            {
+                var success = await new ReplicaSynchronizer(api!, replica!, mediaDirectory!, MaxMediaBytes).Synchronize(token!, timeout.Token);
+                await Refresh();
+                status = success ? "Тестовая синхронизация завершена." : "Есть конфликт: выберите вариант.";
+            }
+            finally { synchronization.Release(); }
         }
-        finally { synchronization.Release(); }
-    });
+        catch (OperationCanceledException) { status = "Синхронизация отменена или истекло время; повторите позже."; }
+        catch (Exception) { status = "Синхронизация не завершена; локальные изменения сохранены."; }
+        finally
+        {
+            activeSyncCancellation = null;
+            syncing = false;
+        }
+    }
+
+    private void CancelSync() => activeSyncCancellation?.Cancel();
 
     private async Task Background()
     {
@@ -274,7 +309,7 @@ else
         try
         {
             while (await timer.WaitForNextTickAsync(stop.Token))
-                await InvokeAsync(async () => { if (!busy && token is not null && replica is not null) { await Synchronize(); StateHasChanged(); } });
+                await InvokeAsync(async () => { if (!busy && !syncing && token is not null && replica is not null) { await Synchronize(); StateHasChanged(); } });
         }
         catch (OperationCanceledException) { }
     }
@@ -285,13 +320,13 @@ else
         if (file.ContentType is not ("image/png" or "image/jpeg" or "image/gif" or "video/mp4" or "video/webm"))
             throw new InvalidOperationException("Unsupported media.");
         var media = new MediaStore(mediaDirectory!);
-        await using var stream = file.OpenReadStream(8_000_000, ct);
-        var id = await media.Put(stream, 8_000_000, ct);
+        await using var stream = file.OpenReadStream(MaxMediaBytes, ct);
+        var id = await media.Put(stream, MaxMediaBytes, ct);
         await replica!.CreateLocal(Guid.NewGuid(), Tags(newTags), id, file.ContentType, file.Name, media, ct);
         newTags = "";
         await Refresh();
         status = "Тестовый файл сохранён локально.";
-    });
+    }, TimeSpan.FromMinutes(30));
 
     private Task ImportClipboard() => Run(async ct =>
     {
@@ -312,7 +347,7 @@ else
                 throw new InvalidOperationException("Unsupported media.");
             using var native = await file.OpenReadAsync();
             using var stream = native.AsStreamForRead();
-            id = await media.Put(stream, 8_000_000, ct);
+            id = await media.Put(stream, MaxMediaBytes, ct);
         }
         else if (data.Contains(Windows.ApplicationModel.DataTransfer.StandardDataFormats.Bitmap))
         {
@@ -323,7 +358,7 @@ else
                 throw new InvalidOperationException("Unsupported clipboard image.");
             name = type == "image/jpeg" ? "clipboard.jpg" : type == "image/gif" ? "clipboard.gif" : "clipboard.png";
             using var stream = native.AsStreamForRead();
-            id = await media.Put(stream, 8_000_000, ct);
+            id = await media.Put(stream, MaxMediaBytes, ct);
         }
         else
             throw new InvalidOperationException("No supported clipboard media.");
@@ -335,7 +370,7 @@ else
         await Task.CompletedTask;
         status = "Буфер изображений пока поддерживается только в тестовом Windows-клиенте.";
 #endif
-    });
+    }, TimeSpan.FromMinutes(30));
 
     private void BeginEdit(DisplayEntry entry) { editing = entry.Id; editTags = string.Join(", ", entry.Tags); }
     private Task SaveEdit() => Run(async ct =>
@@ -353,7 +388,7 @@ else
         status = "Выбор сохранён локально.";
     });
 
-    private async Task Refresh()
+    private Task Refresh()
     {
         var next = new List<DisplayEntry>();
         var media = new MediaStore(mediaDirectory!);
@@ -361,18 +396,17 @@ else
         {
             var info = replica.ReadMedia(item.Id);
             if (info is null) continue;
-            await using var stream = media.OpenRead(info.MediaId);
-            if (stream.Length > 8_000_000) throw new InvalidDataException("Media too large.");
-            using var buffer = new MemoryStream();
-            await stream.CopyToAsync(buffer);
-            next.Add(new(item.Id, info.Name, info.ContentType, $"data:{info.ContentType};base64,{Convert.ToBase64String(buffer.ToArray())}", item.DesiredTags));
+            using var stream = media.OpenRead(info.MediaId);
+            if (stream.Length > MaxMediaBytes) throw new InvalidDataException("Media too large.");
+            next.Add(new(item.Id, info.Name, info.ContentType, PrototypeMediaProvider.Register(info.MediaId, info.ContentType), item.DesiredTags));
         }
         entries = next;
+        return Task.CompletedTask;
     }
 
     private Task Close() => Run(ct =>
     {
-        replica?.Dispose(); replica = null; token = null; mediaDirectory = null; entries = []; editing = null;
+        replica?.Dispose(); replica = null; token = null; mediaDirectory = null; entries = []; editing = null; PrototypeMediaProvider.Close();
         status = "Тестовая библиотека закрыта.";
         return Task.CompletedTask;
     });
@@ -380,8 +414,10 @@ else
     public async ValueTask DisposeAsync()
     {
         stop.Cancel();
+        if (activeSync is not null) await activeSync;
         if (background is not null) await background;
         replica?.Dispose();
+        PrototypeMediaProvider.Close();
         if (client is not null) await client.DisposeAsync();
         synchronization.Dispose();
         stop.Dispose();

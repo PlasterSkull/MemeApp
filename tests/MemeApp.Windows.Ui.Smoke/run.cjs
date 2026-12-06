@@ -119,6 +119,11 @@ ws.onopen = async () => {
             throw new Error('Concurrent server change failed');
         stage = 'conflict choice';
         await wait(`[...document.querySelectorAll('button')].some(x=>x.textContent.trim()==='Оставить локальные')`, 400);
+        await click('Изменить теги');
+        await wait(`document.querySelector('input[aria-label="Новые теги"]')`);
+        await fill('Новые теги', 'offline-tag,after-conflict');
+        await click('Сохранить');
+        await wait(`document.querySelector('section')?.textContent.includes('after-conflict')`);
         await click('Оставить локальные');
         await wait(`document.querySelector('[role=status]')?.textContent.includes('Выбор сохранён локально')`);
         await click('Синхронизировать');
@@ -130,12 +135,33 @@ ws.onopen = async () => {
         await uploadFile(process.env.TEST_GIF);
         await wait(`[...document.querySelectorAll('.meme')].some(x=>x.textContent.includes('synthetic-animation.gif') && x.querySelector('img')?.naturalWidth>0)`);
         await uploadFile(process.env.TEST_VIDEO);
-        await wait(`[...document.querySelectorAll('.meme')].some(x=>x.textContent.includes('synthetic-video.mp4') && x.querySelector('video')?.readyState>=2)`);
-        const played = await evaluate(`(async()=>{let v=[...document.querySelectorAll('.meme')].find(x=>x.textContent.includes('synthetic-video.mp4')).querySelector('video');v.muted=true;await v.play();await new Promise(r=>setTimeout(r,500));let ok=v.currentTime>0;v.pause();return ok})()`);
+        await wait(`[...document.querySelectorAll('.meme')].some(x=>x.textContent.includes('synthetic-video.mp4') && x.querySelector('video')?.readyState>=2)`, 400);
+        const streamed = await evaluate(`[...document.querySelectorAll('.meme')].find(x=>x.textContent.includes('synthetic-video.mp4')).querySelector('video').getAttribute('src').startsWith('/__meme_media/')`);
+        if (!streamed)
+            throw new Error('Video is not served from the local media provider');
+        const rangeOk = await evaluate(`(async()=>{let u=[...document.querySelectorAll('.meme')].find(x=>x.textContent.includes('synthetic-video.mp4')).querySelector('video').getAttribute('src');let r=await fetch(u,{headers:{Range:'bytes=0-15'},cache:'no-store'});return r.status===206&&(await r.arrayBuffer()).byteLength===16&&r.headers.get('content-range')?.startsWith('bytes 0-15/')})()`);
+        if (!rangeOk)
+            throw new Error('Local media byte-range response failed');
+        const rangeEdges = await evaluate(`(async()=>{let u=[...document.querySelectorAll('.meme')].find(x=>x.textContent.includes('synthetic-video.mp4')).querySelector('video').getAttribute('src');let a=await fetch(u,{headers:{Range:'bytes=-10'},cache:'no-store'});let b=await fetch(u,{headers:{Range:'bytes=999999999-1000000000'},cache:'no-store'});let c=await fetch(u,{headers:{Range:'bytes=0-1,4-5'},cache:'no-store'});return a.status===206&&(await a.arrayBuffer()).byteLength===10&&b.status===416&&c.status===416})()`);
+        if (!rangeEdges)
+            throw new Error('Local media range edge cases failed');
+        const denied = await evaluate(`(async()=>{let u=[...document.querySelectorAll('.meme')].find(x=>x.textContent.includes('synthetic-video.mp4')).querySelector('video').getAttribute('src');let bad=u.replace(/__meme_media\\/[^/]+\\//,'__meme_media/'+('0'.repeat(64))+'/');try{return !(await fetch(bad,{cache:'no-store'})).ok}catch{return true}})()`);
+        if (!denied)
+            throw new Error('Unregistered media path was not denied');
+        const played = await evaluate(`(async()=>{let v=[...document.querySelectorAll('.meme')].find(x=>x.textContent.includes('synthetic-video.mp4')).querySelector('video');v.muted=true;v.currentTime=0.5;await new Promise(r=>{v.addEventListener('seeked',r,{once:true});setTimeout(r,3000)});let sought=v.currentTime>=0.4;await v.play();await new Promise(r=>setTimeout(r,200));let ok=sought&&v.currentTime>0;v.pause();return ok})()`);
         if (!played)
             throw new Error('Video did not play');
         await click('Синхронизировать');
-        await wait(`document.querySelector('[role=status]')?.textContent.includes('Тестовая синхронизация завершена')`);
+        await wait(`(()=>{let s=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='Синхронизировать');let a=[...document.querySelectorAll('.meme')].find(x=>x.textContent.includes('synthetic-video.mp4'));return s?.disabled && a && ![...a.querySelectorAll('button')].find(x=>x.textContent.trim()==='Изменить теги')?.disabled})()`);
+        await evaluate(`(()=>{let a=[...document.querySelectorAll('.meme')].find(x=>x.textContent.includes('synthetic-video.mp4'));[...a.querySelectorAll('button')].find(x=>x.textContent.trim()==='Изменить теги').click()})()`);
+        await wait(`document.querySelector('input[aria-label="Новые теги"]')`);
+        await fill('Новые теги', 'during-upload');
+        await click('Сохранить');
+        await wait(`document.querySelector('.meme') && [...document.querySelectorAll('.meme')].some(x=>x.textContent.includes('synthetic-video.mp4') && x.textContent.includes('during-upload'))`);
+        await wait(`document.querySelector('[role=status]')?.textContent.includes('Тестовая синхронизация завершена')`, 400);
+        await click('Синхронизировать');
+        await new Promise(resolve => setTimeout(resolve, 300));
+        await wait(`document.querySelector('[role=status]')?.textContent.includes('Тестовая синхронизация завершена')`, 400);
         const mediaVerification = spawnSync(process.env.TEST_VERIFY_EXE, verifyArgs('verify-media-ui'), { encoding: 'utf8', windowsHide: true });
         if (mediaVerification.status !== 0)
             throw new Error('GIF or video was not uploaded');
@@ -151,6 +177,12 @@ ws.onopen = async () => {
         const offlinePlayed = await evaluate(`(async()=>{let v=[...document.querySelectorAll('.meme')].find(x=>x.textContent.includes('synthetic-video.mp4')).querySelector('video');v.muted=true;await v.play();await new Promise(r=>setTimeout(r,500));let ok=v.currentTime>0;v.pause();return ok})()`);
         if (!offlinePlayed)
             throw new Error('Offline video did not play');
+        const savedUrl = await evaluate(`[...document.querySelectorAll('.meme')].find(x=>x.textContent.includes('synthetic-video.mp4')).querySelector('video').getAttribute('src')`);
+        await click('Закрыть библиотеку');
+        await wait(`document.querySelector('input[aria-label="Логин"]')`);
+        const closedDenied = await evaluate(`(async()=>{try{return !(await fetch(${JSON.stringify(savedUrl)},{cache:'no-store'})).ok}catch{return true}})()`);
+        if (!closedDenied)
+            throw new Error('Closed account media remains accessible');
         console.log('PASS: Windows UI offline conflict, reconnect sync, GIF decode and online/offline MP4 playback');
     }
     catch (error) {
