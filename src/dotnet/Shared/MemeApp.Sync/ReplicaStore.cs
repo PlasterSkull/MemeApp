@@ -79,6 +79,14 @@ public sealed class ReplicaStore : IDisposable
                         PreviousDecisionId TEXT PRIMARY KEY NOT NULL, NewDecisionId TEXT NOT NULL UNIQUE,
                         FOREIGN KEY (PreviousDecisionId) REFERENCES ReplicaDeleteDecisionsV2(DecisionId),
                         FOREIGN KEY (NewDecisionId) REFERENCES ReplicaDeleteDecisionsV2(DecisionId));
+                    CREATE TABLE IF NOT EXISTS ReplicaDeleteDecisionApplicationsV2 (
+                        DecisionId TEXT PRIMARY KEY NOT NULL, Status TEXT NOT NULL, DeleteOperationId TEXT,
+                        FOREIGN KEY (DecisionId) REFERENCES ReplicaDeleteDecisionsV2(DecisionId));
+                    CREATE TABLE IF NOT EXISTS ReplicaDeleteLocalBaseV2 (
+                        ItemId TEXT PRIMARY KEY NOT NULL, BaseTags TEXT NOT NULL);
+                    CREATE TABLE IF NOT EXISTS ReplicaManualKeepAuditV2 (
+                        DecisionId TEXT PRIMARY KEY NOT NULL, PreviousRevision INTEGER NOT NULL, PreviousServerTags TEXT NOT NULL,
+                        FOREIGN KEY (DecisionId) REFERENCES ReplicaDeleteDecisionsV2(DecisionId));
                     """;
                 schema.ExecuteNonQuery();
             }
@@ -92,6 +100,14 @@ public sealed class ReplicaStore : IDisposable
                 Execute(tx, "INSERT INTO ReplicaOwner (Id) VALUES ($owner)", ("$owner", accountId));
             else if (!StringComparer.Ordinal.Equals(accountId, existing))
                 throw new InvalidOperationException("Replica belongs to another account.");
+            // Earlier manual-support builds wrote an explicit null property on
+            // ordinary decisions. Old binaries compare JSON bytes, so remove
+            // only that null while retaining the decision's semantic payload.
+            Execute(tx, """
+                UPDATE ReplicaDeleteDecisionsV2 SET Payload = json_remove(Payload, '$.ChosenTags')
+                WHERE json_type(Payload, '$.ChosenTags') = 'null'
+                  AND json_extract(Payload, '$.Choice') IN ('keep', 'delete-latest')
+                """);
             // Older replicas stored completed outcomes only in the active table.
             // Copy rather than move them: no existing blocking or reconciliation state changes.
             Execute(tx, """
@@ -343,8 +359,9 @@ public sealed class ReplicaStore : IDisposable
         if (decision.DecisionId == Guid.Empty || decision.ConflictOperationId == Guid.Empty ||
             decision.ResolutionOperationId == Guid.Empty || decision.ItemId == Guid.Empty ||
             decision.DecisionId == decision.ResolutionOperationId ||
-            decision.Choice is not ("keep" or "delete-latest") || decision.RemoteRevision < 1 ||
+            decision.Choice is not ("keep" or "delete-latest" or "manual-keep") || decision.RemoteRevision < 1 ||
             decision.RemoteDeleted || decision.RemoteTags is null || decision.LocalTags is null ||
+            (decision.Choice == "manual-keep" ? decision.ChosenTags is null : decision.ChosenTags is not null) ||
             (decision.RemoteMedia is not null && decision.RemoteMedia.ItemId != decision.ItemId))
             throw new ArgumentException("Invalid or unsupported deletion decision.", nameof(decision));
         // Validate limits without normalizing the exact observed arrays.
@@ -356,13 +373,21 @@ public sealed class ReplicaStore : IDisposable
             throw new ArgumentException("Invalid decision tags.", nameof(decision));
         _ = Encode(frozen.LocalTags);
         _ = Encode(frozen.RemoteTags);
+        if (frozen.Choice == "manual-keep" &&
+            (frozen.ChosenTags is null || !Decode(Encode(frozen.ChosenTags)).SequenceEqual(frozen.ChosenTags, StringComparer.Ordinal)))
+            throw new ArgumentException("Chosen tags must be valid and canonical.", nameof(decision));
         using var tx = _db.BeginTransaction();
         using (var prior = Command(tx, "SELECT Payload FROM ReplicaDeleteDecisionsV2 WHERE DecisionId = $id", ("$id", Id(frozen.DecisionId))))
         {
             var old = (string?)prior.ExecuteScalar();
             if (old is not null)
             {
-                if (old != payload) throw new InvalidOperationException("Decision id was already used with different content.");
+                // Older payloads have no ChosenTags property; deserialize them
+                // with its null default before comparing the complete payload.
+                var priorPayload = JsonSerializer.Deserialize<ReplicaDeleteDecisionV2>(old)
+                    ?? throw new InvalidDataException("Invalid staged deletion decision.");
+                if (JsonSerializer.Serialize(priorPayload) != payload)
+                    throw new InvalidOperationException("Decision id was already used with different content.");
                 tx.Commit();
                 return true;
             }
@@ -428,7 +453,15 @@ public sealed class ReplicaStore : IDisposable
             previous.RemoteRevision == frozen.RemoteRevision && previous.RemoteDeleted == frozen.RemoteDeleted &&
             previous.RemoteTags is not null && previous.RemoteTags.SequenceEqual(frozen.RemoteTags!, StringComparer.Ordinal) &&
             previous.RemoteMedia == frozen.RemoteMedia)
-            return false; // The current decision is not provably stale.
+        {
+            // A durable stale receipt proves the prior attempt failed, even
+            // when the state subsequently returns exactly to the old values.
+            using var failed = Command(tx, """
+                SELECT 1 FROM ReplicaDeleteDecisionApplicationsV2 WHERE DecisionId = $id
+                AND (Status = 'stale' OR (Status = 'merge-conflict' AND $choice IN ('delete-latest', 'manual-keep')))
+                """, ("$id", Id(previous.DecisionId)), ("$choice", frozen.Choice));
+            if (failed.ExecuteScalar() is null) return false;
+        }
         Execute(tx, "INSERT INTO ReplicaOperationIds (Id) VALUES ($id)", ("$id", Id(frozen.DecisionId)));
         Execute(tx, "INSERT INTO ReplicaOperationIds (Id) VALUES ($id)", ("$id", Id(frozen.ResolutionOperationId)));
         Execute(tx, """
@@ -463,6 +496,181 @@ public sealed class ReplicaStore : IDisposable
         var result = new List<ReplicaDeleteDecisionSupersessionV2>();
         while (reader.Read()) result.Add(new(Guid.Parse(reader.GetString(0)), Guid.Parse(reader.GetString(1))));
         return result.ToArray();
+    });
+
+    // This transaction is entirely local. Delete-latest queues an immutable
+    // request; a caller must separately deliver it using the server's CAS.
+    public ReplicaDeleteDecisionApplicationV2 ApplyDeleteDecisionV2(Guid decisionId) => Locked(() =>
+    {
+        if (decisionId == Guid.Empty) throw new ArgumentException("Invalid decision id.", nameof(decisionId));
+        using var tx = _db.BeginTransaction();
+        using (var prior = Command(tx, "SELECT Status, DeleteOperationId FROM ReplicaDeleteDecisionApplicationsV2 WHERE DecisionId = $id",
+            ("$id", Id(decisionId))))
+        using (var reader = prior.ExecuteReader())
+        {
+            if (reader.Read())
+            {
+                var existing = new ReplicaDeleteDecisionApplicationV2(decisionId, reader.GetString(0),
+                    reader.IsDBNull(1) ? null : Guid.Parse(reader.GetString(1)));
+                reader.Close();
+                tx.Commit();
+                return existing;
+            }
+        }
+        ReplicaDeleteDecisionV2 decision;
+        using (var query = Command(tx, "SELECT Payload FROM ReplicaDeleteDecisionsV2 WHERE DecisionId = $id", ("$id", Id(decisionId))))
+        {
+            var payload = (string?)query.ExecuteScalar() ?? throw new InvalidOperationException("Staged decision not found.");
+            decision = JsonSerializer.Deserialize<ReplicaDeleteDecisionV2>(payload)
+                ?? throw new InvalidDataException("Invalid staged deletion decision.");
+        }
+        if (decision.DecisionId != decisionId || decision.ItemId == Guid.Empty || decision.ConflictOperationId == Guid.Empty ||
+            decision.ResolutionOperationId == Guid.Empty || decision.Choice is not ("keep" or "delete-latest" or "manual-keep") ||
+            decision.RemoteDeleted || decision.RemoteTags is null || decision.LocalTags is null || decision.RemoteRevision < 1 ||
+            (decision.Choice == "manual-keep" ? decision.ChosenTags is null : decision.ChosenTags is not null))
+            throw new InvalidDataException("Invalid staged deletion decision.");
+        bool superseded;
+        using (var query = Command(tx, "SELECT 1 FROM ReplicaDeleteDecisionSupersessionsV2 WHERE PreviousDecisionId = $id", ("$id", Id(decisionId))))
+            superseded = query.ExecuteScalar() is not null;
+        var status = superseded ? "superseded" : DecisionStillMatchesV2(tx, decision) ? decision.Choice : "stale";
+        string? mergedTags = null;
+        if (status == "manual-keep")
+        {
+            mergedTags = Encode(decision.ChosenTags!);
+            if (!Decode(mergedTags).SequenceEqual(decision.ChosenTags!, StringComparer.Ordinal))
+                throw new InvalidDataException("Invalid manual choice.");
+        }
+        if (status == "keep")
+        {
+            var baseline = Find(tx, decision.ItemId) ?? throw new InvalidDataException("Decision item missing.");
+            string[] commonBase;
+            using (var query = Command(tx, "SELECT BaseTags FROM ReplicaDeleteLocalBaseV2 WHERE ItemId = $item",
+                ("$item", Id(decision.ItemId))))
+            {
+                var stored = (string?)query.ExecuteScalar();
+                if (stored is null)
+                {
+                    // Old versions advanced ServerTags without retaining local
+                    // ancestry. Never guess a base for such queued deletions.
+                    using var legacy = Command(tx, """
+                        SELECT 1 FROM ReplicaDeleteDecisionsV2 d JOIN ReplicaDeleteDecisionApplicationsV2 a
+                            ON a.DecisionId = d.DecisionId
+                        WHERE d.ResolutionOperationId = $op AND a.Status = 'delete-latest'
+                        """, ("$op", Id(decision.ConflictOperationId)));
+                    if (legacy.ExecuteScalar() is not null) status = "merge-conflict";
+                }
+                commonBase = stored is null ? baseline.ServerTags : Decode(stored);
+            }
+            // Removing the same base tag on both sides while adding alternatives
+            // can represent competing renames; retain all versions instead.
+            if (status == "merge-conflict" || PotentialRenameConflict(commonBase, decision.LocalTags, decision.RemoteTags))
+                status = "merge-conflict";
+            else
+            {
+                var merged = ThreeWayMerge.Tags(commonBase, decision.LocalTags, decision.RemoteTags);
+                if (merged.Length > 100)
+                    status = "merge-conflict";
+                else
+                    mergedTags = Encode(merged);
+            }
+        }
+        Guid? deleteId = null;
+        if (status is "keep" or "manual-keep" or "delete-latest")
+        {
+            if (status == "manual-keep")
+            {
+                var previous = Find(tx, decision.ItemId) ?? throw new InvalidDataException("Decision item missing.");
+                Execute(tx, """
+                    INSERT INTO ReplicaManualKeepAuditV2 (DecisionId, PreviousRevision, PreviousServerTags)
+                    VALUES ($id, $revision, $tags)
+                    """, ("$id", Id(decisionId)), ("$revision", previous.ServerRevision),
+                    ("$tags", JsonSerializer.Serialize(previous.ServerTags)));
+            }
+            if (status == "delete-latest")
+            {
+                var baseline = Find(tx, decision.ItemId) ?? throw new InvalidDataException("Decision item missing.");
+                // This remains the ancestry of DesiredTags through repeated
+                // delete conflicts even as the server base advances.
+                // Missing ancestry of an older queued delete stays unknown:
+                // never replace it with an already advanced server base.
+                using var legacy = Command(tx, """
+                    SELECT 1 FROM ReplicaDeleteDecisionsV2 d JOIN ReplicaDeleteDecisionApplicationsV2 a
+                        ON a.DecisionId = d.DecisionId
+                    WHERE d.ResolutionOperationId = $op AND a.Status = 'delete-latest'
+                    """, ("$op", Id(decision.ConflictOperationId)));
+                if (legacy.ExecuteScalar() is null)
+                    Execute(tx, "INSERT OR IGNORE INTO ReplicaDeleteLocalBaseV2 (ItemId, BaseTags) VALUES ($item, $tags)",
+                        ("$item", Id(decision.ItemId)), ("$tags", JsonSerializer.Serialize(baseline.ServerTags)));
+            }
+            // Keep merges desired tags; delete-latest retains them unchanged.
+            // Media, conflict history and all operation receipts are retained.
+            if (Execute(tx, """
+                UPDATE ReplicaItems SET Revision = $revision, ServerTags = $tags,
+                    DesiredTags = CASE WHEN $merged IS NULL THEN DesiredTags ELSE $merged END WHERE Id = $item
+                """, ("$revision", decision.RemoteRevision), ("$tags", JsonSerializer.Serialize(decision.RemoteTags)),
+                ("$merged", (object?)mergedTags ?? DBNull.Value), ("$item", Id(decision.ItemId))) != 1)
+                throw new InvalidDataException("Decision item missing.");
+            if (Execute(tx, "DELETE FROM ReplicaDeletesV2 WHERE OperationId = $op AND ItemId = $item AND Status = 'conflict'",
+                ("$op", Id(decision.ConflictOperationId)), ("$item", Id(decision.ItemId))) != 1)
+                throw new InvalidDataException("Decision conflict changed.");
+            if (status == "delete-latest")
+            {
+                deleteId = decision.ResolutionOperationId;
+                Execute(tx, "INSERT INTO ReplicaDeletesV2 (OperationId, ItemId, BaseRevision) VALUES ($op, $item, $base)",
+                    ("$op", Id(deleteId.Value)), ("$item", Id(decision.ItemId)), ("$base", decision.RemoteRevision));
+            }
+            else
+                Execute(tx, "DELETE FROM ReplicaDeleteLocalBaseV2 WHERE ItemId = $item", ("$item", Id(decision.ItemId)));
+        }
+        Execute(tx, "INSERT INTO ReplicaDeleteDecisionApplicationsV2 (DecisionId, Status, DeleteOperationId) VALUES ($id, $status, $op)",
+            ("$id", Id(decisionId)), ("$status", status), ("$op", deleteId is null ? DBNull.Value : Id(deleteId.Value)));
+        tx.Commit();
+        return new(decisionId, status, deleteId);
+    });
+
+    private bool DecisionStillMatchesV2(SqliteTransaction tx, ReplicaDeleteDecisionV2 decision)
+    {
+        var item = Find(tx, decision.ItemId);
+        if (item is null || item.HasConflict || Pending(tx, decision.ItemId) is not null ||
+            Tombstone(tx, decision.ItemId) is not null ||
+            !item.DesiredTags.SequenceEqual(decision.LocalTags, StringComparer.Ordinal))
+            return false;
+        using (var conflicts = Command(tx, "SELECT 1 FROM ReplicaConflicts WHERE ItemId = $item AND Resolved = 0 LIMIT 1",
+            ("$item", Id(decision.ItemId))))
+            if (conflicts.ExecuteScalar() is not null) return false;
+        using (var query = Command(tx, """
+            SELECT d.ResultRevision, d.ResultDeleted, d.ResultTags, o.Revision, o.Deleted, o.Tags, m.MediaJson, d.BaseRevision
+            FROM ReplicaDeletesV2 d JOIN ReplicaDeleteHistoryV2 h ON h.OperationId = d.OperationId
+            JOIN ReplicaObservedRemoteV2 o ON o.ItemId = d.ItemId
+            LEFT JOIN ReplicaObservedMediaV2 m ON m.ItemId = o.ItemId AND m.Revision = o.Revision
+            WHERE d.OperationId = $op AND d.ItemId = $item AND d.Status = 'conflict'
+              AND h.ItemId = d.ItemId AND h.BaseRevision = d.BaseRevision AND h.Status = d.Status
+              AND h.ResultRevision = d.ResultRevision AND h.ResultDeleted = d.ResultDeleted AND h.ResultTags = d.ResultTags
+            """, ("$op", Id(decision.ConflictOperationId)), ("$item", Id(decision.ItemId))))
+        using (var reader = query.ExecuteReader())
+        {
+            if (!reader.Read() || reader.GetInt64(3) != decision.RemoteRevision || reader.GetInt64(4) != 0 ||
+                reader.IsDBNull(5) || reader.IsDBNull(6) || item.ServerRevision != reader.GetInt64(7) || reader.GetInt64(0) > reader.GetInt64(3) ||
+                !Decode(reader.GetString(5)).SequenceEqual(decision.RemoteTags!, StringComparer.Ordinal) ||
+                reader.GetString(6) != JsonSerializer.Serialize(decision.RemoteMedia))
+                return false;
+            if (reader.GetInt64(0) == reader.GetInt64(3) &&
+                (reader.GetInt64(1) != 0 || !Equal(Decode(reader.GetString(2)), Decode(reader.GetString(5)))))
+                return false;
+        }
+        return true;
+    }
+
+    public ReplicaManualKeepAuditV2? ManualKeepAuditV2(Guid decisionId) => Locked(() =>
+    {
+        using var tx = _db.BeginTransaction();
+        using var query = Command(tx, "SELECT PreviousRevision, PreviousServerTags FROM ReplicaManualKeepAuditV2 WHERE DecisionId = $id",
+            ("$id", Id(decisionId)));
+        using var reader = query.ExecuteReader();
+        var result = reader.Read() ? new ReplicaManualKeepAuditV2(decisionId, reader.GetInt64(0), Decode(reader.GetString(1))) : null;
+        reader.Close();
+        tx.Commit();
+        return result;
     });
 
     // Recording an intent does not resolve a conflict, authorize a later action, or
