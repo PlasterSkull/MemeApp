@@ -77,6 +77,91 @@ try
     try { await Pull(); throw new Exception("Missing deleted flag accepted"); }
     catch (JsonException) { }
     using (await wireReplica.AcquireLegacySync()) { }
+    // Unknown publish outcome retains the exact request across restarts and edits.
+    var deletePath = Path.Combine(root, "delete.sqlite");
+    var deleteItem = Guid.NewGuid();
+    ReplicaDeleteV2 request;
+    using (var deletes = new ReplicaStore(deletePath, "owner"))
+    {
+        await deletes.InstallSnapshotV2Async([new(deleteItem, 3, false, ["base"], null)]);
+        request = deletes.PrepareDeleteV2(deleteItem);
+        deletes.Edit(deleteItem, ["base", "concurrent"]);
+        Check(deletes.PrepareDeleteV2(deleteItem) == request, "Edit changed in-flight deletion");
+    }
+    using (var deletes = new ReplicaStore(deletePath, "owner"))
+    {
+        Check(deletes.PendingDeletesV2().Single() == request, "Delete intent lost on restart");
+        var outcome = new ReplicaDeleteResultV2(request.OperationId, deleteItem, 3, "applied", 4, true, ["base"]);
+        deletes.CompleteDeleteV2(outcome);
+        deletes.CompleteDeleteV2(outcome);
+        Check(deletes.Read(deleteItem)!.DesiredTags.Contains("concurrent"), "Concurrent edit lost");
+        Check(deletes.TombstoneRevisionV2(deleteItem) == 4 && deletes.PendingDeletesV2().Length == 0, "Delete not recorded");
+    }
+    using (var deletes = new ReplicaStore(deletePath, "owner"))
+        Check(deletes.DeleteResultsV2().Single().OperationId == request.OperationId, "Delete outcome lost on restart");
+
+    var conflictPath = Path.Combine(root, "delete-conflict.sqlite");
+    using (var deletes = new ReplicaStore(conflictPath, "owner"))
+    {
+        var id = Guid.NewGuid();
+        await deletes.InstallSnapshotV2Async([new(id, 1, false, ["base"], null)]);
+        var op = deletes.PrepareDeleteV2(id);
+        deletes.Edit(id, ["local"]);
+        deletes.CompleteDeleteV2(new(op.OperationId, id, 1, "conflict", 2, false, ["remote"]));
+        Check(deletes.Read(id)!.DesiredTags.Contains("local") && deletes.DeleteResultsV2().Single().Tags.Contains("remote"),
+            "Deletion conflict lost work");
+    }
+    // A later snapshot may arrive before the immutable response to an earlier
+    // delete. Record the older live conflict without replacing the tombstone.
+    var delayedPath = Path.Combine(root, "delete-delayed.sqlite");
+    var delayedItem = Guid.NewGuid();
+    ReplicaDeleteV2 delayed;
+    using (var deletes = new ReplicaStore(delayedPath, "owner"))
+    {
+        await deletes.InstallSnapshotV2Async([new(delayedItem, 1, false, ["base"], null)]);
+        delayed = deletes.PrepareDeleteV2(delayedItem);
+        deletes.Edit(delayedItem, ["local"]);
+        await deletes.InstallSnapshotV2Async([new(delayedItem, 3, true, null, null)], allowUnsyncedWork: true);
+    }
+    var delayedResult = new ReplicaDeleteResultV2(delayed.OperationId, delayedItem, 1, "conflict", 2, false, ["remote"]);
+    using (var deletes = new ReplicaStore(delayedPath, "owner"))
+    {
+        deletes.CompleteDeleteV2(delayedResult);
+        Check(deletes.TombstoneRevisionV2(delayedItem) == 3 && deletes.Read(delayedItem)!.DesiredTags.Contains("local"),
+            "Delayed conflict overwrote tombstone or local edit");
+    }
+    using (var deletes = new ReplicaStore(delayedPath, "owner"))
+    {
+        deletes.CompleteDeleteV2(delayedResult);
+        Check(deletes.DeleteResultsV2().Single().Revision == 2 && deletes.TombstoneRevisionV2(delayedItem) == 3,
+            "Delayed result or newer tombstone lost across restart");
+        try { deletes.CompleteDeleteV2(delayedResult with { Tags = ["different"] }); throw new Exception("Conflicting duplicate accepted"); }
+        catch (InvalidOperationException) { }
+        Check(deletes.DeleteResultsV2().Single().Tags.SequenceEqual(["remote"]), "Conflicting duplicate changed stored result");
+    }
+    using (var deletes = new ReplicaStore(Path.Combine(root, "delete-inconsistent.sqlite"), "owner"))
+    {
+        var id = Guid.NewGuid();
+        await deletes.InstallSnapshotV2Async([new(id, 1, false, ["base"], null)]);
+        var op = deletes.PrepareDeleteV2(id);
+        await deletes.InstallSnapshotV2Async([new(id, 2, true, null, null)], allowUnsyncedWork: true);
+        try { deletes.CompleteDeleteV2(new(op.OperationId, id, 1, "conflict", 2, false, ["remote"])); throw new Exception("Inconsistent conflict accepted"); }
+        catch (InvalidDataException) { }
+        Check(deletes.PendingDeletesV2().Single() == op && deletes.TombstoneRevisionV2(id) == 2,
+            "Rejected conflict changed state");
+    }
+    using (var legacy = new ReplicaStore(Path.Combine(root, "delete-legacy.sqlite"), "owner"))
+    {
+        var id = Guid.NewGuid();
+        legacy.Install(id, 1, ["base"]);
+        try { legacy.PrepareDeleteV2(id); throw new Exception("V1 delete accepted"); }
+        catch (InvalidOperationException) { }
+        legacy.Edit(id, ["base", "edit"]);
+        var op = legacy.Prepare(id)!;
+        legacy.Applied(id, op.Id, 2, ["base", "edit"]);
+        Check(legacy.Read(id)!.ServerRevision == 2 && legacy.PendingDeletesV2().Length == 0,
+            "Rejected V2 delete changed V1 sync");
+    }
     var recoveryDir = Path.Combine(root, "recovery");
     Directory.CreateDirectory(recoveryDir);
     var recoveryStore = new MediaStore(recoveryDir);

@@ -52,6 +52,11 @@ public sealed class ReplicaStore : IDisposable
                     CREATE TABLE IF NOT EXISTS ReplicaTombstonesV2 (
                         ItemId TEXT PRIMARY KEY NOT NULL, Revision INTEGER NOT NULL);
                     CREATE TABLE IF NOT EXISTS ReplicaProtocolV2 (Id INTEGER PRIMARY KEY CHECK (Id = 1));
+                    CREATE TABLE IF NOT EXISTS ReplicaDeletesV2 (
+                        OperationId TEXT PRIMARY KEY NOT NULL, ItemId TEXT NOT NULL UNIQUE,
+                        BaseRevision INTEGER NOT NULL, Status TEXT, ResultRevision INTEGER,
+                        ResultDeleted INTEGER, ResultTags TEXT,
+                        FOREIGN KEY (ItemId) REFERENCES ReplicaItems(Id));
                     """;
                 schema.ExecuteNonQuery();
             }
@@ -101,6 +106,104 @@ public sealed class ReplicaStore : IDisposable
     });
     public ReplicaNewItem[] NewItems() => Locked(NewItemsCore);
     public void MarkPublished(Guid itemId, Guid createOperationId) => Locked(() => MarkPublishedCore(itemId, createOperationId));
+
+    // Internal staging only. Existing local work must be reconciled first. Subsequent
+    // edits are retained even if the request has already reached the server.
+    public ReplicaDeleteV2 PrepareDeleteV2(Guid itemId) => Locked(() =>
+    {
+        using var tx = _db.BeginTransaction();
+        using (var mode = Command(tx, "SELECT 1 FROM ReplicaProtocolV2 WHERE Id = 1"))
+            if (mode.ExecuteScalar() is null) throw new InvalidOperationException("V2 replica required.");
+        using (var existing = Command(tx, "SELECT OperationId, BaseRevision, Status FROM ReplicaDeletesV2 WHERE ItemId = $item", ("$item", Id(itemId))))
+        using (var reader = existing.ExecuteReader())
+        {
+            if (reader.Read())
+            {
+                if (!reader.IsDBNull(2)) throw new InvalidOperationException("Delete outcome requires reconciliation.");
+                var request = new ReplicaDeleteV2(Guid.Parse(reader.GetString(0)), itemId, reader.GetInt64(1));
+                reader.Close();
+                tx.Commit();
+                return request;
+            }
+        }
+        var item = Find(tx, itemId) ?? throw new KeyNotFoundException("Replica item not found.");
+        if (item.ServerRevision < 1 || item.HasConflict || !Equal(item.ServerTags, item.DesiredTags)
+            || Pending(tx, itemId) is not null || Tombstone(tx, itemId) is not null)
+            throw new InvalidOperationException("Cannot delete an item with unresolved local work or a tombstone.");
+        using (var unpublished = Command(tx, "SELECT 1 FROM ReplicaNewItems WHERE ItemId = $item", ("$item", Id(itemId))))
+            if (unpublished.ExecuteScalar() is not null) throw new InvalidOperationException("Publication outcome must be reconciled first.");
+        var result = new ReplicaDeleteV2(Guid.NewGuid(), itemId, item.ServerRevision);
+        Execute(tx, "INSERT INTO ReplicaOperationIds (Id) VALUES ($id)", ("$id", Id(result.OperationId)));
+        Execute(tx, "INSERT INTO ReplicaDeletesV2 (OperationId, ItemId, BaseRevision) VALUES ($op, $item, $base)",
+            ("$op", Id(result.OperationId)), ("$item", Id(itemId)), ("$base", result.BaseRevision));
+        tx.Commit();
+        return result;
+    });
+
+    public ReplicaDeleteV2[] PendingDeletesV2() => Locked(() =>
+    {
+        using var command = _db.CreateCommand();
+        command.CommandText = "SELECT OperationId, ItemId, BaseRevision FROM ReplicaDeletesV2 WHERE Status IS NULL ORDER BY ItemId";
+        using var reader = command.ExecuteReader();
+        var result = new List<ReplicaDeleteV2>();
+        while (reader.Read()) result.Add(new(Guid.Parse(reader.GetString(0)), Guid.Parse(reader.GetString(1)), reader.GetInt64(2)));
+        return result.ToArray();
+    });
+
+    public void CompleteDeleteV2(ReplicaDeleteResultV2 result) => Locked(() =>
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        var tags = Encode(result.Tags);
+        using var tx = _db.BeginTransaction();
+        using var query = Command(tx, "SELECT ItemId, BaseRevision, Status, ResultRevision, ResultDeleted, ResultTags FROM ReplicaDeletesV2 WHERE OperationId = $op", ("$op", Id(result.OperationId)));
+        using var reader = query.ExecuteReader();
+        if (!reader.Read() || reader.GetString(0) != Id(result.ItemId) || reader.GetInt64(1) != result.BaseRevision)
+            throw new InvalidOperationException("Unexpected delete acknowledgement.");
+        if (!reader.IsDBNull(2))
+        {
+            if (reader.GetString(2) != result.Status || reader.GetInt64(3) != result.Revision ||
+                (reader.GetInt64(4) != 0) != result.Deleted || reader.GetString(5) != tags)
+                throw new InvalidOperationException("Delete outcome changed.");
+            reader.Close();
+            tx.Commit();
+            return;
+        }
+        reader.Close();
+        if (result.Status == "applied")
+        {
+            if (!result.Deleted || result.BaseRevision == long.MaxValue || result.Revision != result.BaseRevision + 1)
+                throw new InvalidDataException("Invalid applied deletion.");
+            var item = Find(tx, result.ItemId) ?? throw new InvalidDataException("Delete item missing.");
+            if (item.ServerRevision != result.BaseRevision || !Equal(item.ServerTags, Decode(tags)))
+                throw new InvalidDataException("Delete outcome disagrees with base.");
+        }
+        else if (result.Status != "conflict" || result.Revision <= result.BaseRevision)
+            throw new InvalidDataException("Invalid deletion conflict.");
+        var tombstone = Tombstone(tx, result.ItemId);
+        if (result.Deleted)
+        {
+            if (tombstone is not null && tombstone != result.Revision)
+                throw new InvalidDataException("Deletion disagrees with tombstone.");
+            Execute(tx, "INSERT OR IGNORE INTO ReplicaTombstonesV2 (ItemId, Revision) VALUES ($item, $revision)",
+                ("$item", Id(result.ItemId)), ("$revision", result.Revision));
+        }
+        else if (tombstone is not null && tombstone <= result.Revision)
+            throw new InvalidDataException("Live conflict disagrees with tombstone.");
+        Execute(tx, "UPDATE ReplicaDeletesV2 SET Status = $status, ResultRevision = $revision, ResultDeleted = $deleted, ResultTags = $tags WHERE OperationId = $op",
+            ("$status", result.Status), ("$revision", result.Revision), ("$deleted", result.Deleted ? 1 : 0), ("$tags", tags), ("$op", Id(result.OperationId)));
+        tx.Commit();
+    });
+
+    public ReplicaDeleteResultV2[] DeleteResultsV2() => Locked(() =>
+    {
+        using var command = _db.CreateCommand();
+        command.CommandText = "SELECT OperationId, ItemId, BaseRevision, Status, ResultRevision, ResultDeleted, ResultTags FROM ReplicaDeletesV2 WHERE Status IS NOT NULL ORDER BY ItemId";
+        using var reader = command.ExecuteReader();
+        var result = new List<ReplicaDeleteResultV2>();
+        while (reader.Read()) result.Add(new(Guid.Parse(reader.GetString(0)), Guid.Parse(reader.GetString(1)), reader.GetInt64(2),
+            reader.GetString(3), reader.GetInt64(4), reader.GetInt64(5) != 0, Decode(reader.GetString(6))));
+        return result.ToArray();
+    });
 
     // The lease spans network calls; cooperating processes use the same path-based file lock.
     public async Task<IDisposable> AcquireLegacySync(CancellationToken cancellationToken = default)
@@ -268,7 +371,7 @@ public sealed class ReplicaStore : IDisposable
             if (item is not null && entry.Revision == item.ServerRevision && oldMedia != entry.Media)
                 throw new InvalidDataException("Server revision changed media.");
             if (item is null || (item.ServerRevision != 0 && !item.HasConflict
-                && Equal(item.ServerTags, item.DesiredTags) && Pending(tx, entry.ItemId) is null))
+                && Equal(item.ServerTags, item.DesiredTags) && Pending(tx, entry.ItemId) is null && !HasDelete(tx, entry.ItemId)))
                 InstallCore(tx, entry.ItemId, entry.Revision, tags);
             if (entry.Media is { } media)
             {
@@ -297,6 +400,7 @@ public sealed class ReplicaStore : IDisposable
             SELECT 1 WHERE EXISTS (SELECT 1 FROM ReplicaPending)
                 OR EXISTS (SELECT 1 FROM ReplicaNewItems)
                 OR EXISTS (SELECT 1 FROM ReplicaConflicts WHERE Resolved = 0)
+                OR EXISTS (SELECT 1 FROM ReplicaDeletesV2)
             """))
             if (pending.ExecuteScalar() is not null) return true;
         using var items = Command(tx, "SELECT Revision, ServerTags, DesiredTags, Conflict FROM ReplicaItems");
@@ -493,7 +597,7 @@ public sealed class ReplicaStore : IDisposable
         if (Tombstone(tx, itemId) is not null)
             throw new InvalidOperationException("Cannot overwrite a tombstone.");
         var item = Find(tx, itemId);
-        if (item is not null && (item.ServerRevision == 0 || item.HasConflict || !Equal(item.ServerTags, item.DesiredTags) || Pending(tx, itemId) is not null))
+        if (item is not null && (item.ServerRevision == 0 || item.HasConflict || !Equal(item.ServerTags, item.DesiredTags) || Pending(tx, itemId) is not null || HasDelete(tx, itemId)))
             throw new InvalidOperationException("Cannot overwrite local work.");
         if (item is not null && revision < item.ServerRevision)
             throw new InvalidOperationException("Cannot install an older snapshot.");
@@ -670,6 +774,12 @@ public sealed class ReplicaStore : IDisposable
     {
         using var query = Command(tx, "SELECT Revision FROM ReplicaTombstonesV2 WHERE ItemId = $id", ("$id", Id(itemId)));
         return (long?)query.ExecuteScalar();
+    }
+
+    private bool HasDelete(SqliteTransaction tx, Guid itemId)
+    {
+        using var query = Command(tx, "SELECT 1 FROM ReplicaDeletesV2 WHERE ItemId = $id", ("$id", Id(itemId)));
+        return query.ExecuteScalar() is not null;
     }
 
     private static bool PotentialRenameConflict(string[] baseline, string[] local, string[] remote)

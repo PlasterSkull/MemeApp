@@ -38,6 +38,19 @@ Do not expose deletion until a deletion-aware replica exists, including its
 offline edit/delete conflict handling. Older server binaries without this gate
 or attachment revisioning must not access the same database after migration.
 
+The internal replica now stages an immutable V2 delete request and records its
+typed result durably. A request requires a V2 replica and a clean, published
+item; unresolved tags, tag operations, publication and tombstones block new
+requests. Retries reuse the operation ID and base revision, including after a
+restart or a later local edit. Unknown outcomes remain pending. Acknowledged
+deletions retain metadata, subsequent local edits and media; conflicts retain
+both local state and the server result. Results are immutable and repeated
+identical acknowledgements are accepted. Neither conflict resolution nor a V2
+write transport is implemented: callers must coordinate any internal sending,
+and must not infer success from a downloaded tombstone. Delete records also
+block normal V2 snapshot installation; the experimental unsynced-work opt-in
+retains them and is not production-ready.
+
 The staged replica retains tombstoned items, pending operations, existing tag
 conflicts and media; a tombstone blocks retry and tag-conflict resolution.
 Dirty live items are retained unchanged, so their newer remote state is not
