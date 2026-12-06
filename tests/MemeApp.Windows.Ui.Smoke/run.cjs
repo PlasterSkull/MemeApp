@@ -99,6 +99,7 @@ ws.onopen = async () => {
         await wait(`document.querySelector('.meme img')`);
         await click('Синхронизировать');
         await wait(`document.querySelector('[role=status]')?.textContent.includes('Тестовая синхронизация завершена')`);
+        const verifyArgs = mode => process.env.TEST_TLS_PIN ? [`--tls-${mode}`, process.env.TEST_TLS_PIN] : [`--${mode}`];
         stage = 'offline edit';
         process.kill(Number(process.env.TEST_SERVER_PID));
         await click('Изменить теги');
@@ -113,7 +114,6 @@ ws.onopen = async () => {
             [process.env.TEST_SERVER_MODE, '--root', process.env.TEST_SERVER_ROOT],
             { windowsHide: true, stdio: 'ignore' });
         await waitForServer();
-        const verifyArgs = mode => process.env.TEST_TLS_PIN ? [`--tls-${mode}`, process.env.TEST_TLS_PIN] : [`--${mode}`];
         const concurrent = spawnSync(process.env.TEST_VERIFY_EXE, verifyArgs('change-ui'), { encoding: 'utf8', windowsHide: true });
         if (concurrent.status !== 0)
             throw new Error('Concurrent server change failed');
@@ -131,6 +131,22 @@ ws.onopen = async () => {
         const verification = spawnSync(process.env.TEST_VERIFY_EXE, verifyArgs('verify-ui'), { encoding: 'utf8', windowsHide: true });
         if (verification.status !== 0)
             throw new Error('Server did not retain the offline UI edit and media');
+        stage = 'stale edit after remote sync';
+        await click('Изменить теги');
+        await wait(`document.querySelector('input[aria-label="Новые теги"]')`);
+        await fill('Новые теги', 'offline-tag,after-conflict,pending-edit');
+        const remoteChange = spawnSync(process.env.TEST_VERIFY_EXE, verifyArgs('change-ui'), { encoding: 'utf8', windowsHide: true });
+        if (remoteChange.status !== 0)
+            throw new Error('Remote tag change failed');
+        await click('Синхронизировать');
+        await wait(`document.querySelector('[role=status]')?.textContent.includes('Тестовая синхронизация завершена')`);
+        await wait(`document.querySelector('.meme')?.textContent.includes('remote-tag')`);
+        await click('Сохранить');
+        await wait(`document.querySelector('[role=status]')?.textContent.includes('Теги изменились во время редактирования')`);
+        const preserved = await evaluate(`document.querySelector('input[aria-label="Новые теги"]')?.value === 'offline-tag,after-conflict,pending-edit' && document.querySelector('.meme')?.textContent.includes('remote-tag')`);
+        if (!preserved)
+            throw new Error('Stale save lost pending input or synced tags');
+        await click('Отмена');
         stage = 'GIF and video';
         await uploadFile(process.env.TEST_GIF);
         await wait(`[...document.querySelectorAll('.meme')].some(x=>x.textContent.includes('synthetic-animation.gif') && x.querySelector('img')?.naturalWidth>0)`);

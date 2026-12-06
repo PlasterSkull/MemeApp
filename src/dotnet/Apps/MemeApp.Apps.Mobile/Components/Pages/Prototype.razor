@@ -109,6 +109,7 @@ else
     private string status = "Сначала запустите отдельный тестовый сервер.";
     private string newTags = "", search = "", editTags = "";
     private Guid? editing;
+    private string[]? editBaseline;
     private bool busy;
     private bool syncing;
     private List<DisplayEntry> entries = [];
@@ -372,14 +373,31 @@ else
 #endif
     }, TimeSpan.FromMinutes(30));
 
-    private void BeginEdit(DisplayEntry entry) { editing = entry.Id; editTags = string.Join(", ", entry.Tags); }
+    private void BeginEdit(DisplayEntry entry)
+    {
+        editing = entry.Id;
+        editBaseline = entry.Tags.ToArray();
+        editTags = string.Join(", ", entry.Tags);
+    }
     private Task SaveEdit() => Run(async ct =>
     {
         if (editing is not { } id) return;
-        replica!.Edit(id, Tags(editTags));
-        editing = null;
-        await Refresh();
-        status = "Теги сохранены локально.";
+        await synchronization.WaitAsync(ct);
+        try
+        {
+            var current = replica!.Read(id);
+            if (current is null || editBaseline is null || !current.DesiredTags.SequenceEqual(editBaseline, StringComparer.Ordinal))
+            {
+                status = "Теги изменились во время редактирования. Ваш ввод сохранён: скопируйте его, отмените редактирование и откройте заново.";
+                return;
+            }
+            replica.Edit(id, Tags(editTags));
+            editing = null;
+            editBaseline = null;
+            await Refresh();
+            status = "Теги сохранены локально.";
+        }
+        finally { synchronization.Release(); }
     });
     private Task Resolve(ReplicaConflict conflict, string[] chosen) => Run(async ct =>
     {
@@ -406,7 +424,7 @@ else
 
     private Task Close() => Run(ct =>
     {
-        replica?.Dispose(); replica = null; token = null; mediaDirectory = null; entries = []; editing = null; PrototypeMediaProvider.Close();
+        replica?.Dispose(); replica = null; token = null; mediaDirectory = null; entries = []; editing = null; editBaseline = null; PrototypeMediaProvider.Close();
         status = "Тестовая библиотека закрыта.";
         return Task.CompletedTask;
     });
