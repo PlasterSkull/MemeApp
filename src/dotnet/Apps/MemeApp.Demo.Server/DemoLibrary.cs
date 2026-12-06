@@ -27,8 +27,8 @@ public class DemoLibrary : IDemoLibrary
     {
         if (name.Length > 200 || tags.Length > 500 || base64.Length > 2_800_000)
             throw new ArgumentException("Слишком большой файл или метаданные.");
-        if (contentType is not ("image/png" or "image/jpeg" or "image/gif"))
-            throw new ArgumentException("Демонстрация принимает PNG, JPEG и GIF.");
+        if (contentType is not ("image/png" or "image/jpeg" or "image/gif" or "video/mp4" or "video/webm"))
+            throw new ArgumentException("Демонстрация принимает PNG, JPEG, GIF, MP4 и WebM.");
         var bytes = Convert.FromBase64String(base64);
         if (bytes.Length == 0 || bytes.Length > 2_000_000)
             throw new ArgumentException("Размер файла должен быть от 1 байта до 2 МБ.");

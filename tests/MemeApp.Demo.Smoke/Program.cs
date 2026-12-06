@@ -129,6 +129,8 @@ while (DateTime.UtcNow < deadline)
         }
         await library.Add("limit.png", "image/png", Convert.ToBase64String(new byte[2_000_000]), "", timeout.Token);
         Console.WriteLine("PASS: 2 MB payload over Fusion RPC");
+        await library.Add("clip.mp4", "video/mp4", Convert.ToBase64String(new byte[100]), "video", timeout.Token);
+        Console.WriteLine("PASS: video/mp4 accepted over Fusion RPC (bytes are not a playable video)");
         return;
     }
 }

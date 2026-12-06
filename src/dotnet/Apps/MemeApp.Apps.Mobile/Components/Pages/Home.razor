@@ -7,11 +7,11 @@
 <h1>MemeApp — локальная демоверсия</h1>
 <p><strong>Только тестовые файлы.</strong> Данные общие для всех локальных процессов,
     не защищены аккаунтом; без настройки сохранения исчезнут после остановки демосервера.</p>
-<p>PNG, JPEG или GIF до 2 МБ; максимум 30 файлов. Требуется запущенный демосервер.</p>
+<p>PNG, JPEG, GIF, MP4 или WebM до 2 МБ; максимум 30 файлов. Требуется запущенный демосервер.</p>
 
 <label for="tags">Теги нового мема через запятую</label>
 <input id="tags" @bind="newTags" placeholder="кот, смешное" />
-<InputFile OnChange="Import" accept="image/png,image/jpeg,image/gif" disabled="@busy" />
+<InputFile OnChange="Import" accept="image/png,image/jpeg,image/gif,video/mp4,video/webm" disabled="@busy" />
 <p>@status</p>
 
 <label for="search">Поиск: все теги через запятую</label>
@@ -21,7 +21,14 @@
     @foreach (var entry in Filtered)
     {
         <article class="meme">
-            <img src="@($"data:{entry.contentType};base64,{entry.base64}")" alt="@entry.name" />
+            @if (entry.contentType is "video/mp4" or "video/webm")
+            {
+                <video src="@($"data:{entry.contentType};base64,{entry.base64}")" controls preload="metadata"></video>
+            }
+            else
+            {
+                <img src="@($"data:{entry.contentType};base64,{entry.base64}")" alt="@entry.name" />
+            }
             <strong>@entry.name</strong>
             <div>@entry.tags</div>
             <button @onclick="() => BeginEdit(entry)" disabled="@busy">Изменить теги</button>
@@ -115,8 +122,8 @@
         try
         {
             var file = args.File;
-            if (file.ContentType is not ("image/png" or "image/jpeg" or "image/gif"))
-                throw new InvalidOperationException("Выберите PNG, JPEG или GIF.");
+            if (file.ContentType is not ("image/png" or "image/jpeg" or "image/gif" or "video/mp4" or "video/webm"))
+                throw new InvalidOperationException("Выберите PNG, JPEG, GIF, MP4 или WebM.");
             await using var stream = file.OpenReadStream(2_000_000);
             using var buffer = new MemoryStream();
             await stream.CopyToAsync(buffer);
