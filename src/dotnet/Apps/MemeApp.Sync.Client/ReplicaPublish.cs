@@ -8,6 +8,12 @@ public sealed class ReplicaPublish(ILocalLibraryApi api, ReplicaStore replica, s
 {
     public async Task PushNew(string token, CancellationToken cancellationToken = default)
     {
+        using var lease = await replica.AcquireLegacySync(cancellationToken);
+        await PushNewCore(token, cancellationToken);
+    }
+
+    internal async Task PushNewCore(string token, CancellationToken cancellationToken)
+    {
         var store = new MediaStore(mediaDirectory);
         var transfer = new MediaTransfer(api, mediaDirectory, maxMediaBytes);
         foreach (var item in replica.NewItems())

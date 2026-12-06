@@ -13,6 +13,12 @@ public sealed class ReplicaDownload(ILocalLibraryApi api, ReplicaStore replica, 
 
     public async Task Pull(string token, CancellationToken cancellationToken = default)
     {
+        using var lease = await replica.AcquireLegacySync(cancellationToken);
+        await PullCore(token, cancellationToken);
+    }
+
+    internal async Task PullCore(string token, CancellationToken cancellationToken)
+    {
         var media = new MediaStore(mediaDirectory);
         var transfer = new MediaTransfer(api, mediaDirectory, maxMediaBytes);
         for (var attempt = 0; attempt < 3; attempt++)

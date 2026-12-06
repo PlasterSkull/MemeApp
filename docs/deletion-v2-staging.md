@@ -2,7 +2,9 @@
 
 This stage adds the V1 capability gate, a unified owner-scoped V2 page, and
 an internal server-side logical deletion operation. No public deletion RPC or
-UI is provided; replicas are not updated and media is not removed. V2 clients
+UI is provided; media is not removed. An unwired internal V2 replica downloader
+and additive tombstone table now stage snapshot handling. The production sync
+path remains V1. V2 clients
 must scan the unified page and restart the entire scan when its owner version
 changes. Tombstones have null tags and media and a new revision.
 
@@ -35,3 +37,41 @@ This is not a guarantee of deletion propagation or remote erasure.
 Do not expose deletion until a deletion-aware replica exists, including its
 offline edit/delete conflict handling. Older server binaries without this gate
 or attachment revisioning must not access the same database after migration.
+
+The staged replica retains tombstoned items, pending operations, existing tag
+conflicts and media; a tombstone blocks retry and tag-conflict resolution.
+Dirty live items are retained unchanged, so their newer remote state is not
+yet reconciled. The table is additive for older replica databases; older client
+binaries do not understand it and must not reopen a V2-staged replica. V2
+initial completion, presentation, conflict resolution, write protocol, and
+end-to-end integration are not implemented. A stable scan never treats absence
+as deletion. Do not enable deletion or switch the sync protocol yet.
+
+The V2 marker and snapshot are committed together after a successful scan and
+media verification; failure or cancellation before commit leaves a V1 replica
+in V1 mode. Once committed, updated V1 sync, publication and download refuse
+that replica. A path-based exclusive lock coordinates these paths with the
+asynchronous transition across cooperating processes.
+All processes must use the same canonical database path and updated binaries;
+aliases, old binaries, direct API calls and noncooperating processes bypass the
+lease. Do not delete the lock file while any process is running. V2 pull is
+limited to 10,000 entries and requires bounded verified cached media; corrupt
+cached originals are quarantined on successful recovery. The private media
+directory must not be modified concurrently by untrusted processes. Dirty live
+entries still need full reconciliation before V2 can be enabled in production.
+
+By default, V2 installation fails atomically if there are unpublished items,
+pending operations, unresolved conflicts, or unprepared local edits. V1 stays
+available. The explicit `allowUnsyncedWork` experimental opt-in permits a
+test caller to persist tombstones alongside that work, but intentionally
+strands it because V2 writes and conflict resolution do not exist; it must not
+be enabled in production. A live entry cannot omit previously cached media,
+even at a later revision, without a defined media-removal protocol.
+
+The lease is acquired by the provided sync, publish, download and transition
+entrypoints, not by arbitrary direct calls to the API or individual store
+methods. Those calls must be externally coordinated. Separate store instances
+and processes using the same path contend through an exclusive file lock:
+unlike same-instance asynchronous waiting, contention fails immediately with
+an I/O error and the caller must retry. Older binaries ignore the persisted
+marker and lock entirely.

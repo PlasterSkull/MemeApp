@@ -6,8 +6,8 @@ using MemeApp.Sync;
 namespace MemeApp.Sync.Client;
 
 // Passes on the same ReplicaStore instance are serialized, even across synchronizers.
-// Different store instances (including instances for the same file) and processes are not coordinated.
-// Direct ReplicaPublish/ReplicaDownload calls are not covered. Do not dispose the store during a pass.
+// Sync and protocol transitions also take a path-based cross-process lease.
+// Do not dispose the store during a pass.
 // The caller schedules retries and handles cancellation/errors.
 public sealed class ReplicaSynchronizer(ILocalLibraryApi api, ReplicaStore replica, string mediaDirectory, long maxMediaBytes)
 {
@@ -20,6 +20,7 @@ public sealed class ReplicaSynchronizer(ILocalLibraryApi api, ReplicaStore repli
         await gate.WaitAsync(cancellationToken);
         try
         {
+            using var lease = await replica.AcquireLegacySync(cancellationToken);
             return await SynchronizeCore(token, cancellationToken);
         }
         finally
@@ -30,7 +31,7 @@ public sealed class ReplicaSynchronizer(ILocalLibraryApi api, ReplicaStore repli
 
     private async Task<bool> SynchronizeCore(string token, CancellationToken cancellationToken)
     {
-        await new ReplicaPublish(api, replica, mediaDirectory, maxMediaBytes).PushNew(token, cancellationToken);
+        await new ReplicaPublish(api, replica, mediaDirectory, maxMediaBytes).PushNewCore(token, cancellationToken);
         foreach (var item in replica.List())
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -51,7 +52,7 @@ public sealed class ReplicaSynchronizer(ILocalLibraryApi api, ReplicaStore repli
         }
         if (replica.List().Any(x => x.HasConflict))
             return false;
-        await new ReplicaDownload(api, replica, mediaDirectory, maxMediaBytes).Pull(token, cancellationToken);
+        await new ReplicaDownload(api, replica, mediaDirectory, maxMediaBytes).PullCore(token, cancellationToken);
         return true;
     }
 }

@@ -8,11 +8,14 @@ public sealed class ReplicaStore : IDisposable
 {
     private readonly SqliteConnection _db;
     private readonly object _gate = new();
+    private readonly SemaphoreSlim _syncGate = new(1, 1);
+    private readonly string _protocolLockPath;
 
     public ReplicaStore(string path, string accountId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentException.ThrowIfNullOrWhiteSpace(accountId);
+        _protocolLockPath = Path.GetFullPath(path) + ".protocol.lock";
         _db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
         try
         {
@@ -46,6 +49,9 @@ public sealed class ReplicaStore : IDisposable
                         ItemId TEXT PRIMARY KEY NOT NULL, ImportId TEXT NOT NULL UNIQUE, SourceKind TEXT NOT NULL,
                         MediaId TEXT NOT NULL, ContentType TEXT NOT NULL,
                         Name TEXT NOT NULL, InitialTags TEXT NOT NULL);
+                    CREATE TABLE IF NOT EXISTS ReplicaTombstonesV2 (
+                        ItemId TEXT PRIMARY KEY NOT NULL, Revision INTEGER NOT NULL);
+                    CREATE TABLE IF NOT EXISTS ReplicaProtocolV2 (Id INTEGER PRIMARY KEY CHECK (Id = 1));
                     """;
                 schema.ExecuteNonQuery();
             }
@@ -66,12 +72,12 @@ public sealed class ReplicaStore : IDisposable
     }
 
     // Never overwrite local work or a pending operation with a fresh server snapshot.
-    public void Install(Guid itemId, long revision, string[] tags) => Locked(() => InstallCore(itemId, revision, tags));
+    public void Install(Guid itemId, long revision, string[] tags) => Locked(() => { RequireLegacy(); InstallCore(itemId, revision, tags); });
     public ReplicaItem? Read(Guid itemId) => Locked(() => ReadCore(itemId));
     public void Edit(Guid itemId, string[] tags) => Locked(() => EditCore(itemId, tags));
-    public OfflineOperation? Prepare(Guid itemId) => Locked(() => PrepareCore(itemId));
-    public void Applied(Guid itemId, Guid operationId, long revision, string[] serverTags) => Locked(() => AppliedCore(itemId, operationId, revision, serverTags));
-    public void Conflict(Guid itemId, Guid operationId, long remoteRevision, string[] serverTags) => Locked(() => ConflictCore(itemId, operationId, remoteRevision, serverTags));
+    public OfflineOperation? Prepare(Guid itemId) => Locked(() => { RequireLegacy(); return PrepareCore(itemId); });
+    public void Applied(Guid itemId, Guid operationId, long revision, string[] serverTags) => Locked(() => { RequireLegacy(); AppliedCore(itemId, operationId, revision, serverTags); });
+    public void Conflict(Guid itemId, Guid operationId, long remoteRevision, string[] serverTags) => Locked(() => { RequireLegacy(); ConflictCore(itemId, operationId, remoteRevision, serverTags); });
     public void Resolve(Guid operationId, string[] chosenTags) => Locked(() => ResolveCore(operationId, chosenTags, null));
     // Returns false if the displayed local tags are stale; neither the item nor conflict is changed.
     public bool TryResolve(Guid operationId, string[] expectedLocalTags, string[] chosenTags) =>
@@ -96,11 +102,218 @@ public sealed class ReplicaStore : IDisposable
     public ReplicaNewItem[] NewItems() => Locked(NewItemsCore);
     public void MarkPublished(Guid itemId, Guid createOperationId) => Locked(() => MarkPublishedCore(itemId, createOperationId));
 
+    // The lease spans network calls; cooperating processes use the same path-based file lock.
+    public async Task<IDisposable> AcquireLegacySync(CancellationToken cancellationToken = default)
+    {
+        await _syncGate.WaitAsync(cancellationToken);
+        try
+        {
+            var file = new FileStream(_protocolLockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            try
+            {
+                Locked(RequireLegacy);
+                return new SyncLease(_syncGate, file);
+            }
+            catch { file.Dispose(); throw; }
+        }
+        catch { _syncGate.Release(); throw; }
+    }
+
+    // Hold this lease throughout the scan and installation; no mode is persisted until commit.
+    public async Task<V2Transition> AcquireV2Transition(CancellationToken cancellationToken = default, bool allowUnsyncedWork = false)
+    {
+        await _syncGate.WaitAsync(cancellationToken);
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var file = new FileStream(_protocolLockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            return new V2Transition(this, new SyncLease(_syncGate, file), allowUnsyncedWork);
+        }
+        catch { _syncGate.Release(); throw; }
+    }
+
+    public sealed class V2Transition : IDisposable
+    {
+        private readonly ReplicaStore _store;
+        private readonly bool _allowUnsyncedWork;
+        private IDisposable? _lease;
+        private readonly object _stateGate = new();
+        private bool _installing;
+        internal V2Transition(ReplicaStore store, IDisposable lease, bool allowUnsyncedWork)
+        {
+            _store = store;
+            _lease = lease;
+            _allowUnsyncedWork = allowUnsyncedWork;
+        }
+        public async Task InstallSnapshotAsync(ReplicaSnapshotEntryV2[] entries, MediaStore? mediaStore = null,
+            long maxMediaBytes = 0, CancellationToken cancellationToken = default)
+        {
+            lock (_stateGate)
+            {
+                ObjectDisposedException.ThrowIf(_lease is null, this);
+                if (_installing) throw new InvalidOperationException("Installation is already in progress.");
+                _installing = true;
+            }
+            try { await _store.InstallSnapshotV2CoreAsync(entries, mediaStore, maxMediaBytes, _allowUnsyncedWork, cancellationToken); }
+            finally { lock (_stateGate) _installing = false; }
+        }
+        public void Dispose()
+        {
+            lock (_stateGate)
+            {
+                if (_installing) throw new InvalidOperationException("Installation is in progress.");
+                _lease?.Dispose();
+                _lease = null;
+            }
+        }
+    }
+
+    private void RequireLegacy()
+    {
+        using var command = _db.CreateCommand();
+        command.CommandText = "SELECT 1 FROM ReplicaProtocolV2 WHERE Id = 1";
+        if (command.ExecuteScalar() is not null)
+            throw new InvalidOperationException("V1 sync is disabled for a V2 replica.");
+    }
+
+    private sealed class SyncLease(SemaphoreSlim gate, FileStream file) : IDisposable
+    {
+        private SemaphoreSlim? _gate = gate;
+        public void Dispose()
+        {
+            var current = Interlocked.Exchange(ref _gate, null);
+            if (current is null) return;
+            file.Dispose();
+            current.Release();
+        }
+    }
+
+    // Tombstones retain local metadata, pending operations, conflicts and cached bytes.
+    // A caller can inspect the existing item and pending operation to reconcile manually.
+    public long? TombstoneRevisionV2(Guid itemId) => Locked(() =>
+    {
+        using var tx = _db.BeginTransaction();
+        var revision = Tombstone(tx, itemId);
+        tx.Commit();
+        return revision;
+    });
+
+    // Installs an entire validated, version-consistent scan in one transaction. Absence means nothing.
+    // Dirty live entries remain untouched; tombstones coexist with all local work.
+    public async Task InstallSnapshotV2Async(ReplicaSnapshotEntryV2[] entries, MediaStore? mediaStore = null,
+        long maxMediaBytes = 0, CancellationToken cancellationToken = default, bool allowUnsyncedWork = false)
+    {
+        using var transition = await AcquireV2Transition(cancellationToken, allowUnsyncedWork);
+        await transition.InstallSnapshotAsync(entries, mediaStore, maxMediaBytes, cancellationToken);
+    }
+
+    private async Task InstallSnapshotV2CoreAsync(ReplicaSnapshotEntryV2[] entries, MediaStore? mediaStore,
+        long maxMediaBytes, bool allowUnsyncedWork, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (entries.Length > 10000)
+            throw new InvalidDataException("V2 snapshot exceeds entry limit.");
+        // Freeze mutable arrays before the first await so verified metadata cannot be swapped.
+        entries = entries.Select(entry => entry is null ? null! : entry with { Tags = entry.Tags?.ToArray() }).ToArray();
+        foreach (var entry in entries)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (entry?.Media is not { } media) continue;
+            if (mediaStore is null || maxMediaBytes <= 0)
+                throw new InvalidDataException("Verified bounded media is required.");
+            using var stream = mediaStore.OpenRead(media.MediaId);
+            if (stream.Length == 0 || stream.Length > maxMediaBytes)
+                throw new InvalidDataException("Media exceeds the configured limit or is empty.");
+            await mediaStore.Verify(media.MediaId, cancellationToken);
+        }
+        Locked(() =>
+        {
+        using var tx = _db.BeginTransaction();
+        var seen = new HashSet<Guid>();
+        foreach (var entry in entries)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (entry is null || entry.ItemId == Guid.Empty || entry.Revision < 1 || !seen.Add(entry.ItemId)
+                || (entry.Deleted && (entry.Tags is not null || entry.Media is not null))
+                || (!entry.Deleted && entry.Tags is null))
+                throw new InvalidDataException("Invalid V2 snapshot entry.");
+            var oldTombstone = Tombstone(tx, entry.ItemId);
+            var item = Find(tx, entry.ItemId);
+            if (entry.Deleted)
+            {
+                using var conflictQuery = Command(tx, "SELECT MAX(RemoteRevision) FROM ReplicaConflicts WHERE ItemId = $id",
+                    ("$id", Id(entry.ItemId)));
+                var conflictRevision = conflictQuery.ExecuteScalar() as long?;
+                if ((oldTombstone is not null && entry.Revision < oldTombstone)
+                    || (item is not null && entry.Revision <= item.ServerRevision && oldTombstone is null)
+                    || (conflictRevision is not null && entry.Revision <= conflictRevision))
+                    throw new InvalidDataException("Stale or inconsistent tombstone.");
+                Execute(tx, """
+                    INSERT INTO ReplicaTombstonesV2 (ItemId, Revision) VALUES ($id, $revision)
+                    ON CONFLICT(ItemId) DO UPDATE SET Revision = $revision
+                    """, ("$id", Id(entry.ItemId)), ("$revision", entry.Revision));
+                continue;
+            }
+            if (oldTombstone is not null)
+                throw new InvalidDataException("A tombstoned item cannot be resurrected.");
+            var tags = Decode(Encode(entry.Tags!));
+            if (item is not null && entry.Revision < item.ServerRevision)
+                throw new InvalidDataException("Stale live entry.");
+            if (item is not null && entry.Revision == item.ServerRevision && !Equal(item.ServerTags, tags))
+                throw new InvalidDataException("Server revision changed content.");
+            var oldMedia = ReadMediaCore(entry.ItemId);
+            if (oldMedia is not null && entry.Media is null)
+                throw new InvalidDataException("A live entry cannot omit previously known media.");
+            if (item is not null && entry.Revision == item.ServerRevision && oldMedia != entry.Media)
+                throw new InvalidDataException("Server revision changed media.");
+            if (item is null || (item.ServerRevision != 0 && !item.HasConflict
+                && Equal(item.ServerTags, item.DesiredTags) && Pending(tx, entry.ItemId) is null))
+                InstallCore(tx, entry.ItemId, entry.Revision, tags);
+            if (entry.Media is { } media)
+            {
+                if (media.ItemId != entry.ItemId || media.ContentType is not ("image/png" or "image/jpeg" or "image/gif" or "video/mp4" or "video/webm")
+                    || string.IsNullOrWhiteSpace(media.MediaId) || string.IsNullOrWhiteSpace(media.Name) || media.Name.Length > 200)
+                    throw new InvalidDataException("Invalid media metadata.");
+                var existing = ReadMediaCore(entry.ItemId);
+                if (existing is not null && existing != media)
+                    throw new InvalidDataException("Replacing cached media is not supported.");
+                Execute(tx, "INSERT OR IGNORE INTO ReplicaMedia (ItemId, MediaId, ContentType, Name) VALUES ($item, $media, $type, $name)",
+                    ("$item", Id(entry.ItemId)), ("$media", media.MediaId), ("$type", media.ContentType), ("$name", media.Name));
+            }
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!allowUnsyncedWork && HasUnsyncedWork(tx))
+            throw new InvalidOperationException("V2 activation would strand unsynced local work.");
+        Execute(tx, "INSERT OR IGNORE INTO ReplicaProtocolV2 (Id) VALUES (1)");
+        cancellationToken.ThrowIfCancellationRequested();
+        tx.Commit();
+        });
+    }
+
+    private bool HasUnsyncedWork(SqliteTransaction tx)
+    {
+        using (var pending = Command(tx, """
+            SELECT 1 WHERE EXISTS (SELECT 1 FROM ReplicaPending)
+                OR EXISTS (SELECT 1 FROM ReplicaNewItems)
+                OR EXISTS (SELECT 1 FROM ReplicaConflicts WHERE Resolved = 0)
+            """))
+            if (pending.ExecuteScalar() is not null) return true;
+        using var items = Command(tx, "SELECT Revision, ServerTags, DesiredTags, Conflict FROM ReplicaItems");
+        using var reader = items.ExecuteReader();
+        while (reader.Read())
+            if (reader.GetInt64(0) == 0 || reader.GetInt64(3) != 0
+                || !Equal(Decode(reader.GetString(1)), Decode(reader.GetString(2))))
+                return true;
+        return false;
+    }
+
     // Caller must verify every media original first. Apply the scan atomically against current local edits.
     public void InstallSnapshot((Guid ItemId, long Revision, string[] Tags, ReplicaMedia Media)[] entries)
     {
         Locked(() =>
         {
+            RequireLegacy();
             using var tx = _db.BeginTransaction();
             foreach (var (itemId, revision, tags, media) in entries)
             {
@@ -150,6 +363,8 @@ public sealed class ReplicaStore : IDisposable
         Locked(() =>
         {
             using var tx = _db.BeginTransaction();
+            if (Tombstone(tx, itemId) is not null)
+                throw new InvalidOperationException("Cannot create a tombstoned item.");
             if (importId is not null)
             {
                 using var receipt = Command(tx, "SELECT MediaId, ContentType, Name, InitialTags, ImportId, SourceKind, ItemId FROM ReplicaImportReceipts WHERE ItemId = $item OR ImportId = $import",
@@ -207,6 +422,7 @@ public sealed class ReplicaStore : IDisposable
 
     private void MarkPublishedCore(Guid itemId, Guid createOperationId)
     {
+        RequireLegacy();
         using var tx = _db.BeginTransaction();
         string tags;
         using (var query = Command(tx, "SELECT InitialTags FROM ReplicaNewItems WHERE ItemId = $item AND CreateOperationId = $operation",
@@ -274,6 +490,8 @@ public sealed class ReplicaStore : IDisposable
         if (itemId == Guid.Empty || revision < 1)
             throw new ArgumentException("Invalid snapshot.");
         var json = Encode(tags);
+        if (Tombstone(tx, itemId) is not null)
+            throw new InvalidOperationException("Cannot overwrite a tombstone.");
         var item = Find(tx, itemId);
         if (item is not null && (item.ServerRevision == 0 || item.HasConflict || !Equal(item.ServerTags, item.DesiredTags) || Pending(tx, itemId) is not null))
             throw new InvalidOperationException("Cannot overwrite local work.");
@@ -310,6 +528,8 @@ public sealed class ReplicaStore : IDisposable
     private OfflineOperation? PrepareCore(Guid itemId)
     {
         using var tx = _db.BeginTransaction();
+        if (Tombstone(tx, itemId) is not null)
+            throw new InvalidOperationException("Cannot publish edits to a tombstoned item.");
         var item = Find(tx, itemId) ?? throw new KeyNotFoundException("Replica item not found.");
         if (item.ServerRevision == 0)
             throw new InvalidOperationException("Publish the new item before syncing tags.");
@@ -341,6 +561,8 @@ public sealed class ReplicaStore : IDisposable
     {
         var remote = Decode(Encode(serverTags));
         using var tx = _db.BeginTransaction();
+        if (Tombstone(tx, itemId) is not null)
+            throw new InvalidOperationException("Cannot apply an acknowledgement after a tombstone.");
         var item = Find(tx, itemId) ?? throw new KeyNotFoundException("Replica item not found.");
         var operation = Pending(tx, itemId);
         if (operation is null || operation.Id != operationId || revision < operation.BaseRevision)
@@ -364,6 +586,8 @@ public sealed class ReplicaStore : IDisposable
     {
         var remote = Decode(Encode(serverTags));
         using var tx = _db.BeginTransaction();
+        if (Tombstone(tx, itemId) is not null)
+            throw new InvalidOperationException("Cannot apply a tag conflict after a tombstone.");
         var item = Find(tx, itemId) ?? throw new KeyNotFoundException("Replica item not found.");
         var operation = Pending(tx, itemId);
         if (operation is null || operation.Id != operationId || remoteRevision <= operation.BaseRevision)
@@ -391,6 +615,8 @@ public sealed class ReplicaStore : IDisposable
             revision = reader.GetInt64(1);
             remote = reader.GetString(2);
         }
+        if (Tombstone(tx, Guid.Parse(item)) is not null)
+            throw new InvalidOperationException("Cannot resolve a tag conflict against a tombstone.");
         if (expectedLocalTags is not null)
         {
             var current = Find(tx, Guid.Parse(item)) ?? throw new InvalidOperationException("Conflict item not found.");
@@ -438,6 +664,12 @@ public sealed class ReplicaStore : IDisposable
         using var query = Command(tx, "SELECT OperationId, BaseRevision, BaseTags, SubmittedTags FROM ReplicaPending WHERE ItemId = $id", ("$id", Id(itemId)));
         using var reader = query.ExecuteReader();
         return reader.Read() ? new(Guid.Parse(reader.GetString(0)), itemId, reader.GetInt64(1), reader.GetString(2), reader.GetString(3)) : null;
+    }
+
+    private long? Tombstone(SqliteTransaction tx, Guid itemId)
+    {
+        using var query = Command(tx, "SELECT Revision FROM ReplicaTombstonesV2 WHERE ItemId = $id", ("$id", Id(itemId)));
+        return (long?)query.ExecuteScalar();
     }
 
     private static bool PotentialRenameConflict(string[] baseline, string[] local, string[] remote)
