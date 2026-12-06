@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/dotnet/Apps/MemeApp.Local.Services/MemeApp.Local.Services.csproj" />
+    <ProjectReference Include="../../src/dotnet/Apps/MemeApp.Sync.Client/MemeApp.Sync.Client.csproj" />
+    <PackageReference Include="ActualLab.Fusion.Server" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" />
+  </ItemGroup>
+</Project>
