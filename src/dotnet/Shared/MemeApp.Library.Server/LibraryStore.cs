@@ -35,6 +35,10 @@ public sealed class LibraryStore : IDisposable
                     PRIMARY KEY (Owner, ItemId),
                     FOREIGN KEY (Owner, ItemId) REFERENCES Items (Owner, ItemId));
                 CREATE TABLE IF NOT EXISTS OwnerVersions (Owner TEXT PRIMARY KEY NOT NULL, Version INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS ItemTombstonesV2 (
+                    Owner TEXT NOT NULL, ItemId TEXT NOT NULL, Revision INTEGER NOT NULL CHECK (Revision > 1),
+                    PRIMARY KEY (Owner, ItemId),
+                    FOREIGN KEY (Owner, ItemId) REFERENCES Items (Owner, ItemId));
                 """;
             command.ExecuteNonQuery();
         }
@@ -48,6 +52,7 @@ public sealed class LibraryStore : IDisposable
     public void Create(string owner, Guid operationId, Guid itemId, string[] tags)
     {
         ValidateOwner(owner);
+        RequireLegacyCompatible(owner);
         if (itemId == Guid.Empty || operationId == Guid.Empty)
             throw new ArgumentException("Item id and operation id are required.");
         var json = EncodeTags(tags);
@@ -80,6 +85,7 @@ public sealed class LibraryStore : IDisposable
     public void CreateMediaItem(string owner, Guid operationId, Guid itemId, string[] tags, MediaInfo media)
     {
         ValidateOwner(owner);
+        RequireLegacyCompatible(owner);
         ValidateMedia(operationId, itemId, media);
         var json = EncodeTags(tags);
         var item = itemId.ToString("D");
@@ -113,6 +119,7 @@ public sealed class LibraryStore : IDisposable
     public (long Revision, string[] Tags)? Read(string owner, Guid itemId)
     {
         ValidateOwner(owner);
+        RequireLegacyCompatible(owner);
         using var command = _db.CreateCommand();
         command.CommandText = "SELECT Revision, Tags FROM Items WHERE Owner = $owner AND ItemId = $item";
         command.Parameters.AddWithValue("$owner", owner);
@@ -124,6 +131,7 @@ public sealed class LibraryStore : IDisposable
     public LibraryEntry[] List(string owner)
     {
         ValidateOwner(owner);
+        RequireLegacyCompatible(owner);
         using var command = _db.CreateCommand();
         command.CommandText = """
             SELECT i.ItemId, i.Revision, i.Tags, m.MediaId, m.ContentType, m.Name
@@ -149,6 +157,7 @@ public sealed class LibraryStore : IDisposable
     public LibraryPage ListPage(string owner, string after, int limit)
     {
         ValidateOwner(owner);
+        RequireLegacyCompatible(owner);
         if (after is null || (after.Length != 0 && !Guid.TryParseExact(after, "D", out _)) || limit is < 1 or > 50)
             throw new ArgumentException("Invalid pagination.");
         using var tx = _db.BeginTransaction();
@@ -175,10 +184,38 @@ public sealed class LibraryStore : IDisposable
         return new(version, more, result.Count == 0 ? "" : result[^1].ItemId.ToString("D"), result.ToArray());
     }
 
+    // V2 pages are versioned using the same owner snapshot counter as live items.
+    // Clients must restart the entire scan when the version changes.
+    public TombstonePageV2 ListTombstonesV2(string owner, string after, int limit)
+    {
+        ValidateOwner(owner);
+        if (after is null || (after.Length != 0 && !Guid.TryParseExact(after, "D", out _)) || limit is < 1 or > 50)
+            throw new ArgumentException("Invalid pagination.");
+        using var tx = _db.BeginTransaction();
+        long version;
+        using (var versionCommand = Command(tx, "SELECT Version FROM OwnerVersions WHERE Owner = $owner", ("$owner", owner)))
+            version = (long?)versionCommand.ExecuteScalar() ?? 0;
+        using var command = Command(tx, """
+            SELECT ItemId, Revision FROM ItemTombstonesV2
+            WHERE Owner = $owner AND ItemId > $after ORDER BY ItemId LIMIT $limit
+            """, ("$owner", owner), ("$after", after.ToLowerInvariant()), ("$limit", limit + 1));
+        using var reader = command.ExecuteReader();
+        var result = new List<TombstoneV2>();
+        while (reader.Read())
+            result.Add(new(Guid.Parse(reader.GetString(0)), reader.GetInt64(1)));
+        var more = result.Count > limit;
+        if (more)
+            result.RemoveAt(result.Count - 1);
+        reader.Close();
+        tx.Commit();
+        return new(version, more, result.Count == 0 ? "" : result[^1].ItemId.ToString("D"), result.ToArray());
+    }
+
     // History is retained; deciding whether a conflict is resolved is left to the client for now.
     public StoredConflict[] Conflicts(string owner)
     {
         ValidateOwner(owner);
+        RequireLegacyCompatible(owner);
         using var command = _db.CreateCommand();
         command.CommandText = "SELECT OperationId, ItemId, Result FROM AppliedOperations WHERE Owner = $owner";
         command.Parameters.AddWithValue("$owner", owner);
@@ -200,6 +237,7 @@ public sealed class LibraryStore : IDisposable
     public void AttachMedia(string owner, Guid operationId, Guid itemId, MediaInfo media)
     {
         ValidateOwner(owner);
+        RequireLegacyCompatible(owner);
         ValidateMedia(operationId, itemId, media);
         var op = operationId.ToString("D");
         var item = itemId.ToString("D");
@@ -228,6 +266,7 @@ public sealed class LibraryStore : IDisposable
     public MediaInfo? ReadMediaInfo(string owner, Guid itemId)
     {
         ValidateOwner(owner);
+        RequireLegacyCompatible(owner);
         using var command = _db.CreateCommand();
         command.CommandText = "SELECT MediaId, ContentType, Name FROM ItemMedia WHERE Owner = $owner AND ItemId = $item";
         command.Parameters.AddWithValue("$owner", owner);
@@ -239,6 +278,7 @@ public sealed class LibraryStore : IDisposable
     public TagUpdateResult UpdateTags(string owner, Guid operationId, Guid itemId, long baseRevision, string[] tags)
     {
         ValidateOwner(owner);
+        RequireLegacyCompatible(owner);
         if (operationId == Guid.Empty || itemId == Guid.Empty || baseRevision < 1)
             throw new ArgumentException("Invalid update.");
         var localJson = EncodeTags(tags);
@@ -335,6 +375,19 @@ public sealed class LibraryStore : IDisposable
     private static string Fingerprint(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
     private static void ValidateOwner(string owner) => ArgumentException.ThrowIfNullOrWhiteSpace(owner);
+
+    // V1 snapshots cannot represent deletion. Do not let a legacy client install
+    // an incomplete snapshot or acknowledge writes after any owner deletion.
+    // No production path creates tombstones yet; the future writer must serialize
+    // its transaction with this gate, including across database connections.
+    private void RequireLegacyCompatible(string owner)
+    {
+        using var command = _db.CreateCommand();
+        command.CommandText = "SELECT 1 FROM ItemTombstonesV2 WHERE Owner = $owner LIMIT 1";
+        command.Parameters.AddWithValue("$owner", owner);
+        if (command.ExecuteScalar() is not null)
+            throw new InvalidOperationException("This library requires a deletion-aware sync client.");
+    }
 
     private void BumpVersion(SqliteTransaction tx, string owner) => Execute(tx, """
         INSERT INTO OwnerVersions (Owner, Version) VALUES ($owner, 1)
