@@ -1,6 +1,6 @@
 # Experimental V2 tag updates
 
-Run `dotnet run --project tests/MemeApp.Library.TagUpdateV2.Smoke`.
+Run `dotnet run --project test-impl/library-tags/MemeApp.Library.TagUpdateV2.Smoke`.
 The harness uses a fresh SQLite database and independent connections for the race.
 
 `UpdateTagsV2` is storage-only, not an RPC or DI registration. Its owner must be
