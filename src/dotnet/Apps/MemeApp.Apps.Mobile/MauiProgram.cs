@@ -18,14 +18,19 @@ public static class MauiProgram
 			});
 
 		builder.Services.AddMauiBlazorWebView();
-		var fusion = builder.Services.AddFusion();
-		fusion.Rpc.AddWebSocketClient("http://127.0.0.1:35543/");
-		fusion.AddClient<IDemoLibrary>();
+		AddDemoServices(builder.Services);
 
 #if DEBUG
 		builder.Services.AddBlazorWebViewDeveloperTools();
 #endif
 
 		return builder.Build();
+	}
+
+	public static void AddDemoServices(IServiceCollection services)
+	{
+		var fusion = services.AddFusion();
+		fusion.Rpc.AddWebSocketClient("http://127.0.0.1:35543/");
+		fusion.AddClient<IDemoLibrary>();
 	}
 }
