@@ -2,6 +2,11 @@
 
 All tasks require a new, explicit apply assignment; this proposal executes none.
 
+## 0. Separately authorised isolated-development slice
+
+- [x] 0.1 Implement the explicitly opted-in, loopback-only synthetic browser flow and session-scoped synthetic mailbox in existing UI.Core and ServerHost, with `.invalid` data only, CSRF/Host/Origin checks and atomic synthetic account creation.
+- [ ] 0.2 Verify disabled defaults, invalid configuration, independent sessions, hostile Host/Origin, CSRF, replay and races using synthetic data; document limitations and exact review commit.
+
 ## 1. Identity boundary
 
 - [ ] 1.1 Audit Users.Contracts/Core, email mutations and prototype AccountService against this base; record an explicit collision-safe Identity-to-Fusion mapping and transaction boundaries, validated with two synthetic identities; stop if they cannot be reconciled.
