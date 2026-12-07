@@ -1,6 +1,6 @@
 # Import intent journal
 
-Run with `dotnet run --project tests/MemeApp.ImportJournal.Smoke`.
+Run with `dotnet run --project test-impl/import-journal/MemeApp.ImportJournal.Smoke`.
 The test uses synthetic bytes in a fresh temporary directory and leaves its artifacts
 there for inspection.
 Run `dotnet run --project tests/MemeApp.ImportJournal.UiSmoke` for an isolated
