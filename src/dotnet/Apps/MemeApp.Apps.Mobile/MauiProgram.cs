@@ -1,7 +1,4 @@
 ﻿using Microsoft.Extensions.Logging;
-using ActualLab.Fusion;
-using ActualLab.Rpc;
-using MemeApp.Demo.Contracts;
 
 namespace MemeApp.Apps.Mobile;
 
@@ -18,9 +15,6 @@ public static class MauiProgram
 			});
 
 		builder.Services.AddMauiBlazorWebView();
-		var fusion = builder.Services.AddFusion();
-		fusion.Rpc.AddWebSocketClient("http://127.0.0.1:35543/");
-		fusion.AddClient<IDemoLibrary>();
 
 #if DEBUG
 		builder.Services.AddBlazorWebViewDeveloperTools();
