@@ -1,0 +1,26 @@
+# Threat model: browser registration
+
+Status: planning only; no control below has been runtime verified. Scope is anonymous registration, mail confirmation and any authentication enabled by this change, not native session or private library.
+
+## Assets and trust boundaries
+
+Assets: passwords, account identifiers, confirmation challenges, mailbox ownership, confirmed state, user isolation, availability, logs and cryptographic keys. Boundaries: hostile browser to HTTPS host; host to transactional identity store; host to synthetic mail sink; mailbox/link to browser; proxy to host; requests/circuits to scoped services. Treat request host, headers, form fields, return URLs, untrusted networks and injected links as attacker-controlled. Email provider, scanners, browsers/extensions and device owners can observe link secrets. A compromised mailbox or server is outside prevention by this flow.
+
+## Threats, planned controls and residual risk
+
+| Threat | Control to implement and evidence | Residual risk / gate |
+|---|---|---|
+| Enumeration via duplicate, confirmation state, error or timing | Compare status, body and timing distributions for known/unknown/new/delivery failure; generic valid-format result; no details in public exceptions | Perfect timing equivalence not proven; independently establish acceptable budget before exposure. |
+| Attacker pre-registers victim email with attacker-chosen password or login | Initial request is email-only and retains no credentials or other account attributes; valid mailbox code and freshly chosen final login/password are submitted in one transaction that creates the confirmed account. Test attacker credential rejection and victim completion. | Compromised mailbox, stolen code or active scanner that reads code and submits its own credentials can still win; no proof of human presence. |
+| CSRF, open redirect, host-header poisoning, HTTP interception | Antiforgery on POST, fixed redirects, configured canonical HTTPS origin, known proxy list, TLS/HSTS for deployment; malicious-host and encoded redirect tests | A trusted proxy misconfiguration can break boundary; actual deployment must be reviewed. |
+| Scanner consumes confirmation | Safe GET, explicit user POST and manually entered high-entropy code, scanner simulations including JS/cookies/POST and code extraction | Active scanner can read the message and perform the action; it is not proof of a human. Block exposure without documented threat acceptance/mitigation. |
+| Challenge theft, replay, cross-account use, races | Random high-entropy secret, expiry, server-side verifier, bound subject; transactional conditional consume plus confirmation; simultaneous requests, foreign ID, fault/rollback tests | Links visible to mailbox, browser, proxy or extension; URL removal cannot erase prior history. Confirmed one-use needs actual provider transaction tests. |
+| Link leakage through logs and referrers | Redact at host/proxy and telemetry, no-store, no-referrer, no third-party content, clear URL; inspect synthetic access/error logs and headers | External mailbox/browser and misconfigured infrastructure still see it; block release until real stack checked. |
+| Flood, brute force, distributed bypass and account lockout DoS | Atomic shared email/IP/challenge/global quotas, fixed issuance expiry, finite delivery budget and cooldown, bounded keys/storage; live code cannot be invalidated or extended by anonymous resends; test simultaneous resend/completion/expiry, stale mail, distributed enforcement and spoofed proxy headers | Attacker can exhaust delivery budget or shared capacity; mailbox holder uses a received live code or waits for expiry and permitted reissue. Sustained flooding, mail failure and shared IPs can prevent recovery indefinitely; no zero-DoS claim. |
+| Wrong subject, unconfirmed sign-in or cross-circuit exposure | Audit every admission and email change; explicit Identity-to-Fusion mapping; request-scoped state, two-user circuit and bypass tests | No session/auth exists here; confirmed email is not private-data authorization. |
+| Partial creation, mail failure, duplicate resend | Transactional issuance/outbox, encrypted time-bounded redelivery copy, idempotency, coalescing, bounded retry and failure injection; no public claim of delivery | In-flight stale mail can arrive after consume/expiry but its code fails; validate provider, key lifecycle and cleanup. |
+| Restart, key loss and multiple replicas | Durable protected shared keyring, rotation/backup/restore and multi-instance tests | Synthetic success is insufficient; loss may invalidate cookies or links; operational approval and evidence required. |
+
+## Release gates
+
+Independent security review of exact implementation SHA, threat model and actual deployment controls; atomic database behavior under race/failure; accepted scanner residual; production rate limit and durable keyring evidence; authentication admission and identity mapping audit; correct TLS/proxy/log redaction; real delivery operational plan with no secrets committed. Any missing gate means no external exposure. This document does not authorize creation of production services or changes to network/access configuration.
