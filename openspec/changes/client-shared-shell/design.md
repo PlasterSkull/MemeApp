@@ -6,15 +6,15 @@ At base 29bd7158dcd91c23abff24173cb2aacd2bc33c4a, UI.Core contains AppRouter, Ap
 
 ## Goals / Non-Goals
 
-**Goals:** One anonymous routing assembly, host-specific wrappers, local assets, isolated DI, observable direct-route behavior, safe synthetic checks.
+**Goals:** Shared anonymous components, host-specific routing, local assets, observable direct-route behavior, safe synthetic checks, and preservation of the experimental mobile path.
 
 **Non-Goals:** Registration, browser handoff implementation, identity, sessions, private access, offline library, production deployment, or migration of test/prototype source.
 
 ## Decisions
 
-- Both host roots mount UI.Core AppRouter. Mobile references UI.Core and does not discover its own prototype pages. The server maps the shared assembly for HTTP routing separately from interactive router discovery. Alternatives retaining two routers risk divergence or accidentally exposing the prototype.
-- Host-specific render mode stays in ServerHost; shared Razor components carry no server render mode. Mobile remains a BlazorWebView.
-- Remove runtime reliance on Fusion auth and demo loopback from shell composition without deleting sources. The shell is anonymous; UI visibility is not an authorization boundary and no private endpoint is added.
+- ServerHost mounts UI.Core AppRouter and maps its assembly for HTTP routing. MAUI retains its own router, `/` and `/prototype`, and mounts shared Home with shared AppLayout at the opt-in `/shared` route; no mobile assembly is mapped by web.
+- Host-specific render mode stays in ServerHost; shared Razor components carry no server render mode. MAUI retains LocalMediaWebView for registered prototype media.
+- Server shell removes reliance on Fusion auth. MAUI retains its existing Fusion demo loopback registration for its `/` demo. The shared shell is anonymous; UI visibility is not an authorization boundary and no private endpoint is added.
 - Use only local host/framework assets. No browser registration endpoint or actual browser launch in this change. A synthetic browser adapter exercises failed/exceptional results independently, under test-impl.
 - Keep any per-scope state scoped, not static or singleton; verify separate synthetic scopes. Do not equate web circuits to MAUI scopes.
 
@@ -23,7 +23,7 @@ At base 29bd7158dcd91c23abff24173cb2aacd2bc33c4a, UI.Core contains AppRouter, Ap
 - [Unknown routes may reach a host fallback] → Test direct GET, refresh, unsupported and private routes and verify absence of sensitive content; an HTTP 404 is preferable.
 - [UI gating mistaken for security] → No private API introduced; server-side authorization remains a future independent requirement.
 - [MAUI build or device unavailable] → Record exact commands and limitations, never claim runtime verification based only on compilation.
-- [Existing prototype disconnected] → Preserve files and data and explicitly report that the prototype UI is not reachable through the shell.
+- [Existing prototype disconnected] → Restore the mobile router, demo DI and media provider; verify router rendering with synthetic services and record device-runtime limitations. The prototype is unsafe and test-only.
 
 ## Migration Plan
 

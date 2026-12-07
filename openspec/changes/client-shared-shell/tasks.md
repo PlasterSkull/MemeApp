@@ -4,7 +4,7 @@
 
 - [x] 1.1 Make UI.Core expose only anonymous home and not-found shell routes; verify by route inventory and build.
 - [x] 1.2 Mount the shared router in ServerHost with local assets and shared endpoint discovery; verify direct GET and refresh plus unsupported/private route denial in an isolated host.
-- [x] 1.3 Mount the shared router in MAUI without demo service registration; verify Windows and Android builds where available and record runtime skips.
+- [x] 1.3 Preserve the mobile router, demo registration and local media provider; expose shared home and layout at `/shared`, test synthetic routing, build Windows and Android and record runtime skips.
 
 ## 2. Boundaries and integration
 

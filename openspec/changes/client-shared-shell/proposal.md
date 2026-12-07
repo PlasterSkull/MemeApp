@@ -6,10 +6,10 @@ Web and MAUI currently route through different assemblies and layouts. A common 
 
 ## What Changes
 
-- Use the existing UI.Core router, layout and anonymous pages from both hosts.
-- Make unsupported routes fail closed without exposing prototype or private functionality.
+- Use UI.Core anonymous home and layout on web `/` and opt-in mobile `/shared`, with host-specific routing.
+- Make unsupported web routes fail closed without exposing prototype or private functionality; retain existing mobile `/` and `/prototype`.
 - Provide local shell assets and isolated host composition; exercise browser-adapter failure only using a synthetic fixture.
-- Do not implement registration, session, authorization, private data, or remove prototype source.
+- Do not implement secure registration, session, authorization or private data. Retain the existing unsafe test-only prototype and its services.
 
 ## Capabilities
 
@@ -23,4 +23,4 @@ None.
 
 ## Impact
 
-UI.Core and the existing ServerHost and Mobile projects are affected. Web direct requests need explicit route discovery; MAUI currently routes the prototype assembly and registers an anonymous loopback demo client. Existing prototype source and data remain intact. Issue: https://github.com/PlasterSkull/MemeApp/issues/13.
+UI.Core and the existing ServerHost and Mobile projects are affected. Web discovers only shared routes. MAUI retains its own router, loopback demo client and local media provider, and adds `/shared`. Existing prototype features remain experimental and must use disposable test data. Issue: https://github.com/PlasterSkull/MemeApp/issues/13.
