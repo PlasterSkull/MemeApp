@@ -3,6 +3,6 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/dotnet/Shared/MemeApp.Library.Server/MemeApp.Library.Server.csproj" />
+    <ProjectReference Include="../../../src/dotnet/Shared/MemeApp.Library.Server/MemeApp.Library.Server.csproj" />
   </ItemGroup>
 </Project>

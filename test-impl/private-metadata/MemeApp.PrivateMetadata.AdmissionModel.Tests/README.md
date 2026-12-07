@@ -1,6 +1,6 @@
 # Synthetic admission model
 
-Run `dotnet run --project tests/MemeApp.PrivateMetadata.AdmissionModel.Tests`.
+Run `dotnet run --project test-impl/private-metadata/MemeApp.PrivateMetadata.AdmissionModel.Tests`.
 This standalone executable uses only in-memory synthetic data and no project
 references, network, real credentials or services. It models assumed admission
 and revoke ordering, not a production boundary, verifier, cache, or store.
