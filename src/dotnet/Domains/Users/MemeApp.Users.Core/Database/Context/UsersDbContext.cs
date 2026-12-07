@@ -25,5 +25,7 @@ internal class UsersDbContext(DbContextOptions<UsersDbContext> _options)
         base.OnModelCreating(modelBuilder);
         modelBuilder.HasDefaultSchema(_defaultSchema);
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(DatabaseModule).Assembly);
+        modelBuilder.Entity<DbMemeUserSettings>().HasKey(x => x.MemeUserId);
+        modelBuilder.Entity<DbMemeUserSettings>().Property(x => x.MemeUserId).ValueGeneratedNever();
     }
 }
