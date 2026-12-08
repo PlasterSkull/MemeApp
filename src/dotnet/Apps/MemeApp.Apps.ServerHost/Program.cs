@@ -4,28 +4,30 @@ using MemeApp.Apps.ServerHost;
 using MemeApp.Apps.UI.Core.App;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 
 var builder = WebApplication.CreateBuilder(args);
 bool synthetic = builder.Configuration["SyntheticRegistration:Enabled"] == "true";
-const string syntheticOrigin = "http://127.0.0.1:5188";
 if (synthetic)
 {
     if (!builder.Environment.IsDevelopment()
         || builder.Configuration.GetSection("Kestrel:Endpoints").Exists()
         || !string.IsNullOrEmpty(builder.Configuration["urls"]))
     {
-        throw new InvalidOperationException("Synthetic registration requires Development, no configured endpoints or URLs, and the fixed loopback listener.");
+        throw new InvalidOperationException("Synthetic registration requires Development, no configured endpoints or URLs, and an ephemeral loopback listener.");
     }
 
-    builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 5188));
+    builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
     builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
     builder.Services.AddAntiforgery(options =>
     {
         options.Cookie.HttpOnly = true;
         options.Cookie.SameSite = SameSiteMode.Strict;
-        options.Cookie.SecurePolicy = CookieSecurePolicy.None; // Fixed loopback HTTP; never deployed.
+        options.Cookie.SecurePolicy = CookieSecurePolicy.None; // Loopback HTTP; never deployed.
     });
     builder.Services.AddSingleton<SyntheticRegistrationStore>();
+    builder.Services.AddScoped<HtmlRenderer>();
 }
 
 
@@ -41,8 +43,8 @@ if (synthetic)
     {
         if (!IPAddress.IsLoopback(context.Connection.RemoteIpAddress ?? IPAddress.None)
             || !IPAddress.IsLoopback(context.Connection.LocalIpAddress ?? IPAddress.None)
-            || context.Request.Host.Value != "127.0.0.1:5188"
-            || (HttpMethods.IsPost(context.Request.Method) && context.Request.Headers.Origin != syntheticOrigin))
+            || context.Request.Host.Value != $"127.0.0.1:{context.Connection.LocalPort}"
+            || (HttpMethods.IsPost(context.Request.Method) && context.Request.Headers.Origin != $"http://127.0.0.1:{context.Connection.LocalPort}"))
         {
             context.Response.StatusCode = 403;
             return;
@@ -65,7 +67,7 @@ if (synthetic)
         }
         var form = await context.Request.ReadFormAsync();
         string session = context.Request.Cookies["synthetic-session"]!;
-        return RenderSynthetic(context, antiforgery, store, store.Request(session, form["email"].ToString()));
+        return await RenderSynthetic(context, antiforgery, store, store.Request(session, form["email"].ToString()));
     }).DisableAntiforgery();
 
     app.MapPost("/_synthetic/complete", async (HttpContext context, IAntiforgery antiforgery, SyntheticRegistrationStore store) =>
@@ -76,7 +78,7 @@ if (synthetic)
         }
         var form = await context.Request.ReadFormAsync();
         string session = context.Request.Cookies["synthetic-session"]!;
-        return RenderSynthetic(context, antiforgery, store, store.Complete(session, form["email"].ToString(),
+        return await RenderSynthetic(context, antiforgery, store, store.Complete(session, form["email"].ToString(),
             form["code"].ToString(), form["login"].ToString(), form["password"].ToString()));
     }).DisableAntiforgery();
 }
@@ -102,29 +104,38 @@ app.MapRazorComponents<MemeApp.Apps.ServerHost.ServerRootComponent>()
 
 app.Run();
 
-static IResult RenderSynthetic(HttpContext context, IAntiforgery antiforgery, SyntheticRegistrationStore store, string message)
+static async Task<IResult> RenderSynthetic(HttpContext context, IAntiforgery antiforgery, SyntheticRegistrationStore store, string message)
 {
     string? session = context.Request.Cookies["synthetic-session"];
-    if (session is null || session.Length != 64 || !session.All(Uri.IsHexDigit))
+    if (!SyntheticSessions.Valid(session))
     {
-        session = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        session = SyntheticSessions.Issue();
         context.Response.Cookies.Append("synthetic-session", session, new CookieOptions
         {
             HttpOnly = true,
             SameSite = SameSiteMode.Strict,
-            Secure = false, // Only fixed loopback HTTP; session exists for the life of this browser.
+            Secure = false, // Only loopback HTTP; session exists for the life of this browser.
             IsEssential = true,
             Path = "/_synthetic"
         });
     }
     string token = antiforgery.GetAndStoreTokens(context).RequestToken!;
-    return Results.Content(SyntheticRegistrationPage.Render(token, message, store.Mailbox(session)), "text/html");
+    var renderer = context.RequestServices.GetRequiredService<HtmlRenderer>();
+    var html = await renderer.Dispatcher.InvokeAsync(async () =>
+    {
+        var parameters = ParameterView.FromDictionary(new Dictionary<string, object?>
+        {
+            ["Token"] = token, ["Message"] = message, ["Mailbox"] = store.Mailbox(session!)
+        });
+        return (await renderer.RenderComponentAsync<SyntheticRegistrationPage>(parameters)).ToHtmlString();
+    });
+    return Results.Content(html, "text/html");
 }
 
 static async Task<bool> ValidPost(HttpContext context, IAntiforgery antiforgery)
 {
     string? session = context.Request.Cookies["synthetic-session"];
-    if (session is null || session.Length != 64 || !session.All(Uri.IsHexDigit))
+    if (!SyntheticSessions.Valid(session))
     {
         return false;
     }
@@ -136,5 +147,24 @@ static async Task<bool> ValidPost(HttpContext context, IAntiforgery antiforgery)
     catch (AntiforgeryValidationException)
     {
         return false;
+    }
+}
+
+static class SyntheticSessions
+{
+    private static readonly byte[] Key = RandomNumberGenerator.GetBytes(32);
+
+    public static string Issue()
+    {
+        string id = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        return id + Convert.ToHexString(HMACSHA256.HashData(Key, System.Text.Encoding.ASCII.GetBytes(id)));
+    }
+
+    public static bool Valid(string? value)
+    {
+        if (value is null || value.Length != 128 || !value.All(Uri.IsHexDigit))
+            return false;
+        byte[] expected = HMACSHA256.HashData(Key, System.Text.Encoding.ASCII.GetBytes(value[..64]));
+        return CryptographicOperations.FixedTimeEquals(expected, Convert.FromHexString(value[64..]));
     }
 }

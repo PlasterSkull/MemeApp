@@ -27,6 +27,12 @@ def wait_port(process, port):
             raise AssertionError("host exited before listening")
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=.2):
+                if os.name != "nt":
+                    raise AssertionError("listener ownership verification implemented only for Windows")
+                lines = subprocess.check_output(["netstat", "-ano", "-p", "tcp"], text=True).splitlines()
+                if not any(len(parts := line.split()) == 5 and parts[1] == f"127.0.0.1:{port}"
+                           and parts[3] == "LISTENING" and parts[4] == str(process.pid) for line in lines):
+                    raise AssertionError("listener does not belong to child")
                 return
         except OSError:
             time.sleep(.1)
@@ -52,8 +58,8 @@ finally:
 
 for label, changes in [
     ("Production environment", {"SyntheticRegistration__Enabled": "true", "ASPNETCORE_ENVIRONMENT": "Production"}),
-    ("external URL configuration", {"SyntheticRegistration__Enabled": "true", "ASPNETCORE_URLS": "http://0.0.0.0:5188"}),
-    ("configured Kestrel endpoints", {"SyntheticRegistration__Enabled": "true", "Kestrel__Endpoints__bad__Url": "http://0.0.0.0:5199"}),
+    ("external URL configuration", {"SyntheticRegistration__Enabled": "true", "ASPNETCORE_URLS": "http://0.0.0.0:1"}),
+    ("configured Kestrel endpoints", {"SyntheticRegistration__Enabled": "true", "Kestrel__Endpoints__bad__Url": "http://0.0.0.0:1"}),
 ]:
     host = run(dict(base, **changes))
     try:
