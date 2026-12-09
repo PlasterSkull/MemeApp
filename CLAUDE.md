@@ -16,7 +16,7 @@ dotnet restore        # Restore NuGet packages
 dotnet clean          # Clean build outputs
 ```
 
-The solution file is `MemeApp.slnx` (modern format). No test projects yet.
+The solution file is `MemeApp.slnx` (modern format). The repository also contains `tests/` and `test-impl/`.
 
 ## Knowledge Base
 
