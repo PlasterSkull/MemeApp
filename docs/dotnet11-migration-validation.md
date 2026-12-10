@@ -19,13 +19,24 @@ application. No global SDK or workload changes were made.
   Upstream describes the MessagePack 3-to-4 wire representation as compatible,
   but this does not prove Fusion 12-to-16 RPC, all application contracts or
   persisted payload compatibility. Upgrade server and clients together until
-  mixed-version and persisted-payload tests are performed.
+  mixed-version and persisted-payload tests are performed. The local offline
+  `ReplicaStore` persists SQLite and `System.Text.Json` payloads rather than
+  explicitly calling MessagePack; same-version offline/V2/replication smokes
+  passed, but no database produced by Fusion 12 was reopened here. Fusion 16
+  changed its default RPC wire format from MemoryPack to MessagePack; local
+  RPC deliberately stays on `json5np`. Other hosts using defaults and
+  Fusion's operation-log serialization need separate compatibility testing.
 - Aspire hosting uses 17.0.0 and the path-based project resource. Service
   discovery and HTTP resilience are separate Microsoft.Extensions packages,
   11.1.0; they do not use Aspire's 17.x version number. The new project model
   changes build orchestration and does not currently support the old watch
   workflow. The system Aspire CLI is 13.3.3; validation used a separate
   17.0.0 tool installed under a temporary directory.
+  Until orchestrated watch is supported, standalone alternatives are
+  `dotnet watch run --project src/dotnet/Apps/MemeApp.Apps.ServerHost` and
+  `dotnet watch run --project src/dotnet/Apps/MemeApp.Local.Server -- --tls-disposable-test-only --root <dedicated-absolute-test-directory>`.
+  Stop the matching AppHost resource first and verify ports and configuration.
+  This is not equivalent to orchestrated hot reload and has not been tested.
 - MAUI's Android and Windows targets use 11; iOS and Mac Catalyst are not
   enabled. The native SQLite bundle/core/provider resolves to 3.0.5 and
   `SQLitePCLRaw.lib.e_sqlite3` to 3.53.3. The Android-only 2.1.14 native AAR
@@ -46,17 +57,19 @@ Smoke reported no advisories with the feeds available during this run. This
 is a snapshot, not a guarantee that every separately restored experiment is
 free of advisories. NU1510 remains for three explicit Common abstraction
 references; they are retained rather than silently relying on pruning.
-Inventory the resolved graph with `dotnet list <project-or-solution> package
---include-transitive --no-restore` after restore.
+See [resolved dependency inventory](dotnet11-resolved-dependencies.md) for
+the inspected direct and important transitive versions.
 
 ## Checks and limitations
 
 - Solution build, Local AppHost build, MAUI Windows and Android debug builds
   passed. Actual Windows WebView2 and Android emulator/device execution,
-  production publishing and the SystemHost orchestration were not checked.
+  production publishing and Docker were not checked.
 - Aspire 17 started the isolated Local AppHost with a dedicated disposable
   root; its local server resource reached Running/Healthy, and the specific
   AppHost instance was then stopped. This is not a deployment test.
+- SystemHost also started under Aspire 17 in isolated mode, with its server
+  resource Running/Healthy; only that AppHost instance was then stopped.
 - Local RPC, V2 RPC, offline RPC, TLS RPC, media-recovery RPC, deletion
   transport, library, library media V2, accounts, account-mail queue,
   sync-concurrency, replication, gallery-filter, tag-outbox, account isolation,
@@ -68,8 +81,9 @@ Inventory the resolved graph with `dotnet list <project-or-solution> package
   failure, not evidence of a migration regression.
 - Fusion 16 rejects an oversized pre-handshake frame before it reaches the
   application's larger 512 KiB bound. The fragmented-message smoke check
-  therefore exercises that independent middleware on a test-only draining
-  WebSocket endpoint instead of assuming the Fusion endpoint reads it all.
+  therefore tests closure on the real RPC endpoint and separately exercises
+  the middleware on a draining endpoint. It does not test an oversized
+  fragmented message after a successful RPC handshake.
 - `Demo.Smoke` in RPC mode requires a separately started demo server; running
   it alone timed out and is not a passing RPC check. Mixed-version clients,
   durable old serialized payloads, real PostgreSQL and full release workflows

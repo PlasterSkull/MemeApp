@@ -123,7 +123,7 @@ dotnet run --project tests/MemeApp.Local.External.Smoke -- C:\path\to\empty-test
 ```
 
 Вместо smoke-теста на Windows можно в другом окне запустить
-`dotnet run --project src/dotnet/Apps/MemeApp.Apps.Mobile -p:DemoWindowsOnly=true -f net10.0-windows10.0.19041.0 -r win-x64`
+`dotnet run --project src/dotnet/Apps/MemeApp.Apps.Mobile -p:DemoWindowsOnly=true -f net11.0-windows10.0.19041.0 -r win-x64`
 и открыть пункт «Небезопасный тест офлайн». Введите вымышленные логин, адрес
 `example.test` и пароль длиной не менее 12 символов, зарегистрируйтесь, затем
 возьмите `userId` и `token` из JSON в выделенном `mailbox` и подтвердите почту.
@@ -173,20 +173,14 @@ SecureStorage, медиа и SQLite на Android не подтверждена. 
 ### Aspire для локального теста
 
 Создан отдельный `MemeApp.Local.AppHost`, ссылающийся только на тестовый
-TLS-сервер и требующий абсолютный `MEMEAPP_ASPIRE_TEST_ROOT`. Восстановлены
-Aspire Hosting и Dashboard SDK 13.6.5, включено `AspireUseCliBundle=false`;
-сборка выдаёт ASPIRE010, поскольку некоторые возможности требуют CLI bundle.
-В изолированном тесте AppHost запустил собственный сервер на loopback, после
-чего тестовый клиент прошёл подтверждение и Fusion RPC. Dashboard сохраняет
-аутентификацию, но из-за отсутствия dev-сертификата **только тестовый скрипт**
-задаёт `ASPIRE_ALLOW_UNSECURED_TRANSPORT=true`: служебный локальный трафик
-Dashboard может быть незашифрованным. Там допустимы только синтетические
-данные; скрипт не читает логи Dashboard и удаляет свои временные файлы.
-
-Установленный Aspire CLI имеет версию 13.3.3 и может содержать устаревший
-Dashboard: не используйте его bundle до обновления и проверки версии. Для
-рабочей среды требуются актуальный CLI/dashboard, защищённый локальный
-transport и проверка конфигурации. Интеграция MAUI с Aspire/DevFlow по
+TLS-сервер и требующий абсолютный `MEMEAPP_ASPIRE_TEST_ROOT`. Теперь используется
+Aspire Hosting 17 и путь `AddDotnetProject`; нужен совместимый CLI bundle 17.
+Изолированный Local AppHost на CLI 17 запустил ресурс до состояния Running/Healthy.
+Старый скрипт полного TLS/RPC smoke использует отключение защищённого транспорта
+Dashboard и после миграции не запускался; это не подтверждает сквозной сценарий
+Aspire 17. Не включайте такой обход для повторения проверки. Для рабочей среды
+требуются актуальный CLI/dashboard, защищённый локальный transport и проверка
+конфигурации. Интеграция MAUI с Aspire/DevFlow по
 [документации Microsoft](https://learn.microsoft.com/en-us/dotnet/maui/data-cloud/aspire-integration?view=net-maui-10.0)
 экспериментальная; мобильное устройство и DevFlow здесь не тестировались.
 
