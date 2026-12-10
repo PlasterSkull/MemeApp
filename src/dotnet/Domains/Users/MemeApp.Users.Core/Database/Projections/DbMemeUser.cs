@@ -5,7 +5,7 @@ namespace MemeApp.Users.Core;
 
 internal class DbMemeUser : DbUser<long>
 {
-    private DateTime _createdAt = CoarseSystemClock.Instance.Now;
+    private DateTime _createdAt = SystemClock.Instance.Now;
 
     public string Username { get; set; } = "";
     public string Email { get; set; } = "";

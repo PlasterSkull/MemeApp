@@ -31,7 +31,7 @@ try {
     finally { $stream.Dispose() }
     & $ffmpeg.Source -hide_banner -loglevel error -f lavfi -i 'color=c=blue:s=32x32:r=4:d=1' $gif
     if ($LASTEXITCODE -ne 0) { throw 'Test GIF generation failed.' }
-    $serverExe = Resolve-Path 'src/dotnet/Apps/MemeApp.Local.Server/bin/Debug/net10.0/MemeApp.Local.Server.exe'
+    $serverExe = Resolve-Path 'src/dotnet/Apps/MemeApp.Local.Server/bin/Debug/net11.0/MemeApp.Local.Server.exe'
     $serverLog = Join-Path $base 'server.log'
     $server = Start-Process -FilePath $serverExe -ArgumentList @($serverMode, '--root', ('"' + $serverRoot + '"')) -PassThru -WindowStyle Hidden -RedirectStandardOutput $serverLog
     $ready = $false
@@ -49,7 +49,7 @@ try {
     $env:WEBVIEW2_USER_DATA_FOLDER = $profile
     $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=39791'
     $env:MEMEAPP_TEST_ISOLATED_ROOT = $clientRoot
-    $exe = Resolve-Path 'src/dotnet/Apps/MemeApp.Apps.Mobile/bin/Debug/net10.0-windows10.0.19041.0/win-x64/MemeApp.Apps.Mobile.exe'
+    $exe = Resolve-Path 'src/dotnet/Apps/MemeApp.Apps.Mobile/bin/Debug/net11.0-windows10.0.19041.0/win-x64/MemeApp.Apps.Mobile.exe'
     $app = Start-Process -FilePath $exe -PassThru
     $targets = $null
     for ($i = 0; $i -lt 50; $i++) {
@@ -73,7 +73,7 @@ try {
     $env:TEST_SERVER_ROOT = $serverRoot
     $env:TEST_SERVER_PORT = $serverPort
     $env:TEST_SERVER_MODE = $serverMode
-    $env:TEST_VERIFY_EXE = (Resolve-Path 'tests/MemeApp.Local.External.Smoke/bin/Debug/net10.0/MemeApp.Local.External.Smoke.exe').Path
+    $env:TEST_VERIFY_EXE = (Resolve-Path 'tests/MemeApp.Local.External.Smoke/bin/Debug/net11.0/MemeApp.Local.External.Smoke.exe').Path
     if ($AccountLinks) { $env:TEST_ACCOUNT_LINKS = '1' }
     if ($JournalOnly) { $env:TEST_JOURNAL_ONLY = '1' }
     if ($FirstUseOnly) { $env:TEST_FIRST_USE_ONLY = '1' }

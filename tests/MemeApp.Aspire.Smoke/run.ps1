@@ -15,8 +15,8 @@ $env:ASPIRE_ALLOW_UNSECURED_TRANSPORT = 'true'
 $hostProcess = $null
 $serverPid = $null
 try {
-    $hostExe = Resolve-Path 'src/dotnet/Apps/MemeApp.Local.AppHost/bin/Debug/net10.0/MemeApp.Local.AppHost.exe'
-    $clientExe = Resolve-Path 'tests/MemeApp.Local.External.Smoke/bin/Debug/net10.0/MemeApp.Local.External.Smoke.exe'
+    $hostExe = Resolve-Path 'src/dotnet/Apps/MemeApp.Local.AppHost/bin/Debug/net11.0/MemeApp.Local.AppHost.exe'
+    $clientExe = Resolve-Path 'tests/MemeApp.Local.External.Smoke/bin/Debug/net11.0/MemeApp.Local.External.Smoke.exe'
     $hostProcess = Start-Process -FilePath $hostExe -PassThru -WindowStyle Hidden -RedirectStandardOutput $log -RedirectStandardError $errorLog
     $ready = $false
     for ($i = 0; $i -lt 100; $i++) {

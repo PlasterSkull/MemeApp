@@ -42,7 +42,7 @@ dotnet run --project tests/MemeApp.Demo.Smoke -- --storage
 
 ## Как посмотреть на Windows
 
-Нужны .NET SDK 10 и рабочая нагрузка MAUI для Windows. Из корня репозитория в
+Нужны .NET SDK 11 и рабочая нагрузка MAUI для Windows. Из корня репозитория в
 первом PowerShell-окне запустите сервер и оставьте его работать:
 
 ```powershell
@@ -52,7 +52,7 @@ dotnet run --project src/dotnet/Apps/MemeApp.Demo.Server
 Во втором PowerShell-окне:
 
 ```powershell
-dotnet run --project src/dotnet/Apps/MemeApp.Apps.Mobile -p:DemoWindowsOnly=true -f net10.0-windows10.0.19041.0 -r win-x64
+dotnet run --project src/dotnet/Apps/MemeApp.Apps.Mobile -p:DemoWindowsOnly=true -f net11.0-windows10.0.19041.0 -r win-x64
 ```
 
 В окне клиента выберите тестовый файл, укажите теги перед импортом, затем

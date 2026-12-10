@@ -87,6 +87,18 @@ try
     app.UseWebSockets();
     var rejectedFrames = 0;
     app.UseBoundedWebSockets(512 * 1024, () => Interlocked.Increment(ref rejectedFrames));
+    // Fusion 16 applies a smaller pre-handshake frame limit, so exercise the
+    // application's independent fragmented-message limit on a draining endpoint.
+    app.Map("/bounded-test", async context =>
+    {
+        using var socket = await context.WebSockets.AcceptWebSocketAsync();
+        var buffer = new byte[8192];
+        try {
+            while (socket.State == WebSocketState.Open)
+                await socket.ReceiveAsync(new ArraySegment<byte>(buffer), context.RequestAborted);
+        }
+        catch (WebSocketException) { }
+    });
     app.MapRpcWebSocketServer();
     await app.StartAsync();
     try
@@ -301,9 +313,30 @@ try
         Check(await api.Read(newAlice, item, ct) is not null, "New session lost owner");
         await api.Logout(newAlice, ct);
         await ExpectDenied<UnauthorizedAccessException>(() => api.Read(newAlice, item, ct));
+        // The real RPC endpoint must also close an oversized fragmented
+        // pre-handshake message. Fusion can reject it before our 512 KiB
+        // middleware limit, so do not require the middleware callback here.
         using (var attacker = new ClientWebSocket())
         {
             var address = new UriBuilder(app.Urls.Single()) { Scheme = "ws", Path = "/rpc/ws", Query = "f=json5np&clientId=oversized-test" }.Uri;
+            await attacker.ConnectAsync(address, ct);
+            var oversized = new byte[300_000];
+            var closed = false;
+            using var closeTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            closeTimeout.CancelAfter(TimeSpan.FromSeconds(5));
+            try {
+                await attacker.SendAsync(oversized, WebSocketMessageType.Text, false, closeTimeout.Token);
+                await attacker.SendAsync(oversized, WebSocketMessageType.Text, true, closeTimeout.Token);
+                var buffer = new byte[4096];
+                while (!closed)
+                    closed = (await attacker.ReceiveAsync(new ArraySegment<byte>(buffer), closeTimeout.Token)).MessageType == WebSocketMessageType.Close;
+            }
+            catch (WebSocketException) { closed = true; }
+            Check(closed, "Real RPC endpoint did not close the oversized fragmented message");
+        }
+        using (var attacker = new ClientWebSocket())
+        {
+            var address = new UriBuilder(app.Urls.Single()) { Scheme = "ws", Path = "/bounded-test" }.Uri;
             await attacker.ConnectAsync(address, ct);
             var oversized = new byte[300_000];
             await attacker.SendAsync(oversized, WebSocketMessageType.Text, false, ct);
