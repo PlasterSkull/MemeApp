@@ -23,4 +23,4 @@ None; the baseline has no archived capability specs. Coordinate with the in-flig
 
 ## Impact
 
-Client and Server, with operational Infrastructure gates: existing Users.Contracts/Core, Apps.UI.Core, Apps.ServerHost and synthetic tests under `test-impl/account-registration`. Inspect and selectively adapt `Shared/MemeApp.Accounts` prototype behavior, not its project as the new production boundary. No existing product code or services are changed by this proposal. Issue: https://github.com/PlasterSkull/MemeApp/issues/15.
+Client and Server, with operational Infrastructure gates: existing Users.Contracts/Core, Apps.UI.Core, Apps.ServerHost and synthetic tests under `test-impl/account-registration`. Inspect and selectively adapt `Experiments/Accounts/MemeApp.Accounts.Prototype` behavior, not its project as the new production boundary. No existing product code or services are changed by this proposal. Issue: https://github.com/PlasterSkull/MemeApp/issues/15.

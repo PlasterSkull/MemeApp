@@ -7,7 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <Compile Include="../../src/dotnet/Shared/MemeApp.Accounts/AccountService.cs" Link="AccountService.cs" />
-    <Compile Include="../../src/dotnet/Shared/MemeApp.Accounts/IAccountMailSender.cs" Link="IAccountMailSender.cs" />
+    <Compile Include="../../src/dotnet/Experiments/Accounts/MemeApp.Accounts.Prototype/AccountService.cs" Link="AccountService.cs" />
+    <Compile Include="../../src/dotnet/Experiments/Accounts/MemeApp.Accounts.Prototype/IAccountMailSender.cs" Link="IAccountMailSender.cs" />
   </ItemGroup>
 </Project>
