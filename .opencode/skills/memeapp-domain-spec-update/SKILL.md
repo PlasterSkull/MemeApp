@@ -5,6 +5,8 @@ description: Use when modifying an existing MemeApp domain — adding aggregates
 
 # MemeApp Domain Spec Update
 
+Paths beginning with `docs/` or `src/` in this skill are relative to the repository root, not the skill directory. Use the available question tool or ask in chat for missing information and approval.
+
 ## Overview
 
 Interactive process: identify domain → read existing spec + code → ask what changes → propose delta → get approval → update spec files.
@@ -36,7 +38,7 @@ digraph spec_update {
 Ask: **"Какой домен обновляем?"**
 
 Then read:
-- `.claude/knowledge/project/domains/<name>/README.md` (and sub-files if split)
+- `docs/knowledge/project/domains/<name>/README.md` (and sub-files if split)
 - `src/dotnet/Domains/<Name>/MemeApp.<Name>.Contracts/` — actual current structure
 
 Both sources together give the full picture. Spec may be ahead of code (planned) or code may have diverged.

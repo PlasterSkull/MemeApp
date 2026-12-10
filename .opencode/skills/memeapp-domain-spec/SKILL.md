@@ -5,6 +5,8 @@ description: Use when defining a new bounded context or domain aggregate in Meme
 
 # MemeApp Domain Spec
 
+Paths beginning with `docs/` or `src/` in this skill are relative to the repository root, not the skill directory. Use the available question tool or ask in chat for missing information and approval.
+
 ## Overview
 
 Interactive process: ask domain name → gather/infer description and aggregates → propose operations → get user approval → output spec doc.
@@ -41,7 +43,7 @@ Domain name = PascalCase plural noun. Used as folder name and project prefix.
 
 ## Step 2 — Gather Context + Description
 
-Read `.claude/knowledge/project/domains/` (existing domain specs) and `Domains/` source to understand the broader model.
+Read `docs/knowledge/project/domains/` (existing domain specs) and `src/dotnet/Domains/` source to understand the broader model.
 
 If the user hasn't described the domain purpose, ask: **"Опиши домен в 1-2 предложениях — что он моделирует?"**
 
@@ -75,12 +77,12 @@ Then show full proposal and ask: **"Операции предложены выш
 
 ## Step 5 — Output Spec Doc
 
-Save to `.claude/knowledge/project/domains/<domain-name>/README.md`.
+Save to `docs/knowledge/project/domains/<domain-name>/README.md`.
 
 If large, split per aggregate and link from README:
 
 ```
-.claude/knowledge/project/domains/<domain-name>/
+docs/knowledge/project/domains/<domain-name>/
   README.md       ← overview + navigation table
   meme.md         ← Meme aggregate
   tag.md          ← Tag aggregate
@@ -137,7 +139,7 @@ If user gave a verbose description, distill to the essential.>
 
 ## Step 6 — Update Knowledge Index
 
-Add a row to `.claude/knowledge/project/README.md`:
+Add a row to `docs/knowledge/project/README.md`:
 
 ```markdown
 | [domains/<name>/README.md](domains/<name>/README.md) | <Name> domain spec — aggregates, operations |

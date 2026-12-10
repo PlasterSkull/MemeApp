@@ -20,9 +20,8 @@ The solution file is `MemeApp.slnx` (modern format). The repository also contain
 
 | Context | Index | When to load |
 |---------|-------|--------------|
-| Business domain, product goals | `.claude/knowledge/project/README.md` | Discussing features, domain model, product decisions |
-| Solution structure, layers, libraries, packages | `.claude/knowledge/architecture/README.md` | Adding projects, wiring dependencies, choosing libraries |
-| Naming, formatting, patterns | `.claude/knowledge/code-style/README.md` | Writing or reviewing any C# code |
+| Business domain, product goals | `docs/knowledge/project/README.md` | Discussing features, domain model, product decisions |
+| Solution structure, layers, libraries, packages | `docs/knowledge/architecture/README.md` | Adding projects, wiring dependencies, choosing libraries |
+| Naming, formatting, patterns | `docs/knowledge/code-style/README.md` | Writing or reviewing any C# code |
 
-`CLAUDE.md` is retained for Claude compatibility. Keep the substantive guidance
-in both files aligned when it changes to avoid instruction drift.
+See `openspec/README.md` for the project planning workflow. Project domain skills are discovered from `.opencode/skills/`.

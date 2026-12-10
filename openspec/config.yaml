@@ -1,7 +1,7 @@
 schema: spec-driven
 
 context: |
-  Follow CLAUDE.md and the relevant .claude/knowledge indexes.
+  Follow AGENTS.md and the relevant docs/knowledge indexes.
   Classify each change as Client, Server, Infrastructure, or multiple categories.
   Keep change directories directly under openspec/changes/ and use a lowercase
   category prefix (for example client-library-search); use a descriptive

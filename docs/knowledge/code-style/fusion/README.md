@@ -1,6 +1,6 @@
 # Fusion Coding Patterns
 
-See also: `.claude/knowledge/architecture/fusion.md` for conceptual overview.
+See also: `docs/knowledge/architecture/fusion.md` for conceptual overview.
 
 | File | Contents |
 |------|----------|

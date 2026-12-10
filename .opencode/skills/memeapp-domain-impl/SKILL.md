@@ -5,13 +5,15 @@ description: Use when implementing a MemeApp domain from an approved domain spec
 
 # MemeApp Domain Implementation
 
+Paths beginning with `docs/` or `src/`, and root files such as `MemeApp.slnx`, are relative to the repository root. Load the prerequisite skill with the `skill` tool by its exact ID when needed.
+
 ## Overview
 
 Given an approved domain spec, create the full `src/dotnet/Domains/<Name>/` structure.
 
 **Prerequisite:** approved spec from `memeapp-domain-spec`. Do NOT start without one.
 
-For any style questions not covered here, see `.claude/knowledge/code-style/README.md`.
+For any style questions not covered here, see `docs/knowledge/code-style/README.md`.
 
 ## Project Structure
 
@@ -143,14 +145,14 @@ global using MemeApp.<Name>.Contracts;
 Also add knowledge folder entry:
 
 ```xml
-<Folder Name="/.claude/knowledge/project/domains/<name>/">
-  <File Path=".claude/knowledge/project/domains/<name>/README.md" />
+<Folder Name="/docs/knowledge/project/domains/<name>/">
+  <File Path="docs/knowledge/project/domains/<name>/README.md" />
 </Folder>
 ```
 
 ## Knowledge Update
 
-Add to `.claude/knowledge/project/README.md`:
+Add to `docs/knowledge/project/README.md`:
 
 ```markdown
 | [domains/<name>/README.md](domains/<name>/README.md) | <Name> domain spec — aggregates, operations |
