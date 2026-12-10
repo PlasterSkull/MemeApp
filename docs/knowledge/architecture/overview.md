@@ -19,7 +19,17 @@ src/dotnet/
       MemeApp.Infrastructure.MediaStorage/           ← MinIO implementation
   Shared/
     MemeApp.Common/                ← AppModule system, utilities
+  Experiments/
+    Accounts/                     ← account and mail queue prototypes
+    Library/                      ← SQLite library prototype
+    PrivateMetadata/              ← experimental metadata contracts
+    Sync/                         ← offline replication prototype
 ```
+
+The experiments are retained for their existing consumers and tests; their
+location does not make them production domains or approve a future application
+architecture. Several disposable hosts and client prototypes remain under
+`Apps/`. See `docs/project-cleanup-inventory.md` for the baseline comparison.
 
 ## Layer Rules
 
