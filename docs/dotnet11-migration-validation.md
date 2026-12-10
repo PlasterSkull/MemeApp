@@ -36,7 +36,11 @@ application. No global SDK or workload changes were made.
   `dotnet watch run --project src/dotnet/Apps/MemeApp.Apps.ServerHost` and
   `dotnet watch run --project src/dotnet/Apps/MemeApp.Local.Server -- --tls-disposable-test-only --root <dedicated-absolute-test-directory>`.
   Stop the matching AppHost resource first and verify ports and configuration.
-  This is not equivalent to orchestrated hot reload and has not been tested.
+  This is not equivalent to orchestrated hot reload. `dotnet watch --list`
+  enumerated both server projects; a standalone ServerHost watch run reached
+  an ephemeral loopback listener and reported hot reload enabled and waiting
+  for changes. Applying an edit/reload and standalone Local Server watch
+  execution were not tested.
 - MAUI's Android and Windows targets use 11; iOS and Mac Catalyst are not
   enabled. The native SQLite bundle/core/provider resolves to 3.0.5 and
   `SQLitePCLRaw.lib.e_sqlite3` to 3.53.3. The Android-only 2.1.14 native AAR

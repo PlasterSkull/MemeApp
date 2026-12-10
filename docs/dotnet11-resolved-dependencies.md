@@ -3,8 +3,14 @@
 Snapshot 2026-12-11, Windows x64, SDK 11.0.100; restored with the configured
 NuGet sources. This is a focused inventory of actual resolved direct and
 transitive packages, not a lockfile or an exhaustive list of every AndroidX
-and framework-support package. Different sources or future restores may
-resolve differently. Runtime framework and workload components are separate.
+and framework-support package. The complete sanitized package snapshot for
+these seven projects, including every AndroidX/support package, is
+[`dotnet11-resolved-dependencies.json`](dotnet11-resolved-dependencies.json).
+Regenerate it from the repository root after restoring both mobile targets with
+`python docs/generate-dotnet11-dependency-inventory.py`. It records package
+IDs and resolved versions, not dependency edges or advisory-source status.
+Different sources or future restores may resolve differently. Runtime
+framework and workload components are separate.
 
 | Project / TFM | Direct resolved | Selected transitive resolved |
 |---|---|---|

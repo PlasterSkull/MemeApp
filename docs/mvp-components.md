@@ -15,19 +15,19 @@ dotnet run --project tests/MemeApp.Replication.Smoke
 dotnet run --project tests/MemeApp.Local.Rpc.Smoke
 dotnet run --project tests/MemeApp.Offline.Rpc.Smoke
 dotnet run --project tests/MemeApp.Tls.Rpc.Smoke
-dotnet build src/dotnet/Apps/MemeApp.Apps.Mobile -f net10.0-android
+dotnet build src/dotnet/Apps/MemeApp.Apps.Mobile -f net11.0-android
 dotnet build src/dotnet/Apps/MemeApp.Local.Server
 dotnet build src/dotnet/Apps/MemeApp.Local.AppHost
 dotnet build tests/MemeApp.Local.External.Smoke
-dotnet build src/dotnet/Apps/MemeApp.Apps.Mobile -p:DemoWindowsOnly=true -f net10.0-windows10.0.19041.0 -r win-x64
-powershell -NoProfile -ExecutionPolicy Bypass -File tests/MemeApp.Windows.Ui.Smoke/run.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File tests/MemeApp.Windows.Ui.Smoke/run.ps1 -Tls
-powershell -NoProfile -ExecutionPolicy Bypass -File tests/MemeApp.Aspire.Smoke/run.ps1
+dotnet build src/dotnet/Apps/MemeApp.Apps.Mobile -p:DemoWindowsOnly=true -f net11.0-windows10.0.19041.0 -r win-x64
 ```
 
 Тесты работают на временных или in-memory данных; два RPC-теста используют
 только loopback, без внешней сети. Сборка Android не
-является проверкой на устройстве. Сервер Aspire не запускался.
+является проверкой на устройстве. Исторический полный Aspire smoke после
+миграции не запускался; проверки отдельных AppHost описаны в
+`dotnet11-migration-validation.md`. Старый Aspire smoke использует
+небезопасный транспорт Dashboard; не запускайте его в таком виде.
 
 ## Аккаунты
 

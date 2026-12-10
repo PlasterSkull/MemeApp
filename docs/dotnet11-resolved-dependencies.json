@@ -1,0 +1,2346 @@
+[
+  {
+    "project": "src/dotnet/Apps/MemeApp.Apps.Mobile/MemeApp.Apps.Mobile.csproj",
+    "framework": "net11.0-android",
+    "direct": [
+      {
+        "id": "ActualLab.Fusion",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "Microsoft.AspNetCore.Components.WebView.Maui",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Logging.Debug",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Maui.Controls",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.NET.ILLink.Tasks",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "SQLitePCLRaw.lib.e_sqlite3.android",
+        "resolved": "2.1.14"
+      }
+    ],
+    "transitive": [
+      {
+        "id": "ActualLab.CommandR",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Core",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Interception",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Rpc",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "GoogleGson",
+        "resolved": "2.14.0.1"
+      },
+      {
+        "id": "MessagePack",
+        "resolved": "4.0.0"
+      },
+      {
+        "id": "Microsoft.AspNetCore.Authorization",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.AspNetCore.Components",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.AspNetCore.Components.Analyzers",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.AspNetCore.Components.Forms",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.AspNetCore.Components.Web",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.AspNetCore.Components.WebView",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.AspNetCore.Metadata",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Data.Sqlite",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Data.Sqlite.Core",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.Configuration",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.Configuration.Binder",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.Configuration.FileExtensions",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Configuration.Json",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.DependencyInjection",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.Diagnostics",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.FileProviders.Composite",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.FileProviders.Embedded",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.FileProviders.Physical",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.FileSystemGlobbing",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Http",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.Http.Polly",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.Localization.Abstractions",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.Logging",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.Options.ConfigurationExtensions",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.Validation",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.JSInterop",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Maui.Controls.Build.Tasks",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Maui.Controls.Core",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Maui.Controls.Xaml",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Maui.Core",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Maui.Essentials",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Maui.Graphics",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Maui.Resizetizer",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "PlasterSkull.Framework.Core",
+        "resolved": "0.1.0"
+      },
+      {
+        "id": "Polly",
+        "resolved": "7.2.4"
+      },
+      {
+        "id": "Polly.Extensions.Http",
+        "resolved": "3.0.0"
+      },
+      {
+        "id": "SerializerFoundation",
+        "resolved": "1.4.2"
+      },
+      {
+        "id": "SQLite",
+        "resolved": "3.53.4"
+      },
+      {
+        "id": "SQLitePCLRaw.bundle_e_sqlite3",
+        "resolved": "3.0.5"
+      },
+      {
+        "id": "SQLitePCLRaw.config.e_sqlite3",
+        "resolved": "3.0.5"
+      },
+      {
+        "id": "SQLitePCLRaw.core",
+        "resolved": "3.0.5"
+      },
+      {
+        "id": "SQLitePCLRaw.lib.e_sqlite3",
+        "resolved": "3.53.3"
+      },
+      {
+        "id": "SQLitePCLRaw.provider.e_sqlite3",
+        "resolved": "3.0.5"
+      },
+      {
+        "id": "StronglyTypedId",
+        "resolved": "1.0.0-beta08"
+      },
+      {
+        "id": "System.IO.Hashing",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "System.Linq.Async",
+        "resolved": "6.0.3"
+      },
+      {
+        "id": "System.Reactive",
+        "resolved": "7.0.0"
+      },
+      {
+        "id": "Xamarin.Android.Glide",
+        "resolved": "5.0.7.1"
+      },
+      {
+        "id": "Xamarin.Android.Glide.Annotations",
+        "resolved": "5.0.7.1"
+      },
+      {
+        "id": "Xamarin.Android.Glide.DiskLruCache",
+        "resolved": "5.0.7.1"
+      },
+      {
+        "id": "Xamarin.Android.Glide.GifDecoder",
+        "resolved": "5.0.7.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Activity",
+        "resolved": "1.13.0.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Activity.Ktx",
+        "resolved": "1.13.0.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Annotation",
+        "resolved": "1.10.0.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Annotation.Experimental",
+        "resolved": "1.6.0.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Annotation.Jvm",
+        "resolved": "1.10.0.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.AppCompat",
+        "resolved": "1.7.1.4"
+      },
+      {
+        "id": "Xamarin.AndroidX.AppCompat.AppCompatResources",
+        "resolved": "1.7.1.4"
+      },
+      {
+        "id": "Xamarin.AndroidX.Arch.Core.Common",
+        "resolved": "2.2.0.21"
+      },
+      {
+        "id": "Xamarin.AndroidX.Arch.Core.Runtime",
+        "resolved": "2.2.0.21"
+      },
+      {
+        "id": "Xamarin.AndroidX.Biometric",
+        "resolved": "1.1.0.33"
+      },
+      {
+        "id": "Xamarin.AndroidX.Browser",
+        "resolved": "1.10.0.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.CardView",
+        "resolved": "1.0.0.39"
+      },
+      {
+        "id": "Xamarin.AndroidX.Collection",
+        "resolved": "1.6.0.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Collection.Jvm",
+        "resolved": "1.6.0.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Collection.Ktx",
+        "resolved": "1.6.0.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Compose.Runtime.Annotation",
+        "resolved": "1.11.3.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Compose.Runtime.Annotation.Android",
+        "resolved": "1.11.3.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Concurrent.Futures",
+        "resolved": "1.3.0.4"
+      },
+      {
+        "id": "Xamarin.AndroidX.ConstraintLayout",
+        "resolved": "2.2.1.6"
+      },
+      {
+        "id": "Xamarin.AndroidX.ConstraintLayout.Core",
+        "resolved": "1.1.1.6"
+      },
+      {
+        "id": "Xamarin.AndroidX.CoordinatorLayout",
+        "resolved": "1.3.0.6"
+      },
+      {
+        "id": "Xamarin.AndroidX.Core",
+        "resolved": "1.19.0.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Core.Core.Ktx",
+        "resolved": "1.19.0.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Core.ViewTree",
+        "resolved": "1.0.0.6"
+      },
+      {
+        "id": "Xamarin.AndroidX.Credentials",
+        "resolved": "1.6.0.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.CursorAdapter",
+        "resolved": "1.0.0.37"
+      },
+      {
+        "id": "Xamarin.AndroidX.CustomView",
+        "resolved": "1.2.0.4"
+      },
+      {
+        "id": "Xamarin.AndroidX.CustomView.PoolingContainer",
+        "resolved": "1.1.0.4"
+      },
+      {
+        "id": "Xamarin.AndroidX.DrawerLayout",
+        "resolved": "1.2.0.21"
+      },
+      {
+        "id": "Xamarin.AndroidX.DynamicAnimation",
+        "resolved": "1.1.0.6"
+      },
+      {
+        "id": "Xamarin.AndroidX.Emoji2",
+        "resolved": "1.6.0.3"
+      },
+      {
+        "id": "Xamarin.AndroidX.Emoji2.ViewsHelper",
+        "resolved": "1.6.0.3"
+      },
+      {
+        "id": "Xamarin.AndroidX.ExifInterface",
+        "resolved": "1.4.2.3"
+      },
+      {
+        "id": "Xamarin.AndroidX.Fragment",
+        "resolved": "1.8.9.3"
+      },
+      {
+        "id": "Xamarin.AndroidX.Fragment.Ktx",
+        "resolved": "1.8.9.4"
+      },
+      {
+        "id": "Xamarin.AndroidX.Graphics.Shapes",
+        "resolved": "1.1.0.3"
+      },
+      {
+        "id": "Xamarin.AndroidX.Graphics.Shapes.Android",
+        "resolved": "1.1.0.3"
+      },
+      {
+        "id": "Xamarin.AndroidX.Interpolator",
+        "resolved": "1.0.0.37"
+      },
+      {
+        "id": "Xamarin.AndroidX.Lifecycle.Common",
+        "resolved": "2.11.0.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Lifecycle.Common.Jvm",
+        "resolved": "2.11.0.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Lifecycle.LiveData",
+        "resolved": "2.11.0.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Lifecycle.LiveData.Core",
+        "resolved": "2.11.0.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Lifecycle.LiveData.Core.Ktx",
+        "resolved": "2.11.0.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Lifecycle.Process",
+        "resolved": "2.11.0.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Lifecycle.Runtime",
+        "resolved": "2.11.0.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Lifecycle.Runtime.Android",
+        "resolved": "2.11.0.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Lifecycle.Runtime.Ktx",
+        "resolved": "2.11.0.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Lifecycle.Runtime.Ktx.Android",
+        "resolved": "2.11.0.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Lifecycle.ViewModel",
+        "resolved": "2.11.0.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Lifecycle.ViewModel.Android",
+        "resolved": "2.11.0.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Lifecycle.ViewModel.Ktx",
+        "resolved": "2.11.0.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Lifecycle.ViewModelSavedState",
+        "resolved": "2.11.0.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Lifecycle.ViewModelSavedState.Android",
+        "resolved": "2.11.0.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Loader",
+        "resolved": "1.1.0.37"
+      },
+      {
+        "id": "Xamarin.AndroidX.Navigation.Common",
+        "resolved": "2.9.8.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Navigation.Common.Android",
+        "resolved": "2.9.8.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Navigation.Fragment",
+        "resolved": "2.9.8.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Navigation.Runtime",
+        "resolved": "2.9.8.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Navigation.Runtime.Android",
+        "resolved": "2.9.8.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Navigation.UI",
+        "resolved": "2.9.8.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.NavigationEvent",
+        "resolved": "1.1.2.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.NavigationEvent.Android",
+        "resolved": "1.1.2.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.ProfileInstaller.ProfileInstaller",
+        "resolved": "1.4.1.8"
+      },
+      {
+        "id": "Xamarin.AndroidX.RecyclerView",
+        "resolved": "1.4.0.6"
+      },
+      {
+        "id": "Xamarin.AndroidX.ResourceInspection.Annotation",
+        "resolved": "1.0.1.25"
+      },
+      {
+        "id": "Xamarin.AndroidX.SavedState",
+        "resolved": "1.5.0.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.SavedState.SavedState.Android",
+        "resolved": "1.5.0.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.SavedState.SavedState.Ktx",
+        "resolved": "1.5.0.1"
+      },
+      {
+        "id": "Xamarin.AndroidX.Security.SecurityCrypto",
+        "resolved": "1.1.0.4-alpha07"
+      },
+      {
+        "id": "Xamarin.AndroidX.SlidingPaneLayout",
+        "resolved": "1.2.0.25"
+      },
+      {
+        "id": "Xamarin.AndroidX.Startup.StartupRuntime",
+        "resolved": "1.2.0.8"
+      },
+      {
+        "id": "Xamarin.AndroidX.SwipeRefreshLayout",
+        "resolved": "1.2.0.3"
+      },
+      {
+        "id": "Xamarin.AndroidX.Tracing.Tracing",
+        "resolved": "1.3.0.4"
+      },
+      {
+        "id": "Xamarin.AndroidX.Tracing.Tracing.Android",
+        "resolved": "1.3.0.4"
+      },
+      {
+        "id": "Xamarin.AndroidX.Transition",
+        "resolved": "1.7.0.2"
+      },
+      {
+        "id": "Xamarin.AndroidX.VectorDrawable",
+        "resolved": "1.2.0.11"
+      },
+      {
+        "id": "Xamarin.AndroidX.VectorDrawable.Animated",
+        "resolved": "1.2.0.11"
+      },
+      {
+        "id": "Xamarin.AndroidX.VersionedParcelable",
+        "resolved": "1.2.1.6"
+      },
+      {
+        "id": "Xamarin.AndroidX.ViewPager",
+        "resolved": "1.1.0.7"
+      },
+      {
+        "id": "Xamarin.AndroidX.ViewPager2",
+        "resolved": "1.1.0.11"
+      },
+      {
+        "id": "Xamarin.AndroidX.Window",
+        "resolved": "1.5.1.3"
+      },
+      {
+        "id": "Xamarin.AndroidX.Window.WindowCore",
+        "resolved": "1.5.1.3"
+      },
+      {
+        "id": "Xamarin.AndroidX.Window.WindowCore.Jvm",
+        "resolved": "1.5.1.3"
+      },
+      {
+        "id": "Xamarin.Google.Android.Material",
+        "resolved": "1.14.0.5"
+      },
+      {
+        "id": "Xamarin.Google.Code.FindBugs.JSR305",
+        "resolved": "3.0.2.24"
+      },
+      {
+        "id": "Xamarin.Google.Crypto.Tink.Android",
+        "resolved": "1.22.0.1"
+      },
+      {
+        "id": "Xamarin.Google.ErrorProne.Annotations",
+        "resolved": "2.50.0.1"
+      },
+      {
+        "id": "Xamarin.Google.Guava.ListenableFuture",
+        "resolved": "1.0.0.32"
+      },
+      {
+        "id": "Xamarin.Jetbrains.Annotations",
+        "resolved": "26.1.0.2"
+      },
+      {
+        "id": "Xamarin.JSpecify",
+        "resolved": "1.0.0.7"
+      },
+      {
+        "id": "Xamarin.Kotlin.StdLib",
+        "resolved": "2.4.0.1"
+      },
+      {
+        "id": "Xamarin.KotlinX.AtomicFU",
+        "resolved": "0.33.0.1"
+      },
+      {
+        "id": "Xamarin.KotlinX.AtomicFU.Jvm",
+        "resolved": "0.33.0.1"
+      },
+      {
+        "id": "Xamarin.KotlinX.Coroutines.Android",
+        "resolved": "1.11.0.1"
+      },
+      {
+        "id": "Xamarin.KotlinX.Coroutines.Core",
+        "resolved": "1.11.0.1"
+      },
+      {
+        "id": "Xamarin.KotlinX.Coroutines.Core.Jvm",
+        "resolved": "1.11.0.1"
+      },
+      {
+        "id": "Xamarin.KotlinX.Serialization.Core",
+        "resolved": "1.11.0.1"
+      },
+      {
+        "id": "Xamarin.KotlinX.Serialization.Core.Jvm",
+        "resolved": "1.11.0.1"
+      },
+      {
+        "id": "ZString",
+        "resolved": "2.6.0"
+      }
+    ]
+  },
+  {
+    "project": "src/dotnet/Apps/MemeApp.Apps.Mobile/MemeApp.Apps.Mobile.csproj",
+    "framework": "net11.0-windows10.0.19041.0",
+    "direct": [
+      {
+        "id": "ActualLab.Fusion",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "Microsoft.AspNetCore.Components.WebView.Maui",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Logging.Debug",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Maui.Controls",
+        "resolved": "11.0.0"
+      }
+    ],
+    "transitive": [
+      {
+        "id": "ActualLab.CommandR",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Core",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Interception",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Rpc",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "MessagePack",
+        "resolved": "4.0.0"
+      },
+      {
+        "id": "Microsoft.AspNetCore.Authorization",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.AspNetCore.Components",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.AspNetCore.Components.Analyzers",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.AspNetCore.Components.Forms",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.AspNetCore.Components.Web",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.AspNetCore.Components.WebView",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.AspNetCore.Metadata",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Data.Sqlite",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Data.Sqlite.Core",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.Configuration",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.Configuration.Binder",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.Configuration.FileExtensions",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Configuration.Json",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.DependencyInjection",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.Diagnostics",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.FileProviders.Composite",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.FileProviders.Embedded",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.FileProviders.Physical",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.FileSystemGlobbing",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Http",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.Http.Polly",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.Localization.Abstractions",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.Logging",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.Options.ConfigurationExtensions",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.Validation",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Graphics.Win2D",
+        "resolved": "1.4.0"
+      },
+      {
+        "id": "Microsoft.IO.RecyclableMemoryStream",
+        "resolved": "3.0.1"
+      },
+      {
+        "id": "Microsoft.JSInterop",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Maui.Controls.Build.Tasks",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Maui.Controls.Core",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Maui.Controls.Xaml",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Maui.Core",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Maui.Essentials",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Maui.Graphics",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Maui.Graphics.Win2D.WinUI.Desktop",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Maui.Resizetizer",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Web.WebView2",
+        "resolved": "1.0.4258.31"
+      },
+      {
+        "id": "Microsoft.Windows.AI.MachineLearning",
+        "resolved": "2.1.74"
+      },
+      {
+        "id": "Microsoft.Windows.SDK.BuildTools",
+        "resolved": "10.0.28000.2705"
+      },
+      {
+        "id": "Microsoft.Windows.SDK.BuildTools.MSIX",
+        "resolved": "1.7.251221100"
+      },
+      {
+        "id": "Microsoft.Windows.SDK.BuildTools.WinApp",
+        "resolved": "0.7.1"
+      },
+      {
+        "id": "Microsoft.WindowsAppSDK",
+        "resolved": "2.5.1"
+      },
+      {
+        "id": "Microsoft.WindowsAppSDK.AI",
+        "resolved": "2.5.5"
+      },
+      {
+        "id": "Microsoft.WindowsAppSDK.Base",
+        "resolved": "2.0.4"
+      },
+      {
+        "id": "Microsoft.WindowsAppSDK.DWrite",
+        "resolved": "2.1.0"
+      },
+      {
+        "id": "Microsoft.WindowsAppSDK.Foundation",
+        "resolved": "2.3.12"
+      },
+      {
+        "id": "Microsoft.WindowsAppSDK.InteractiveExperiences",
+        "resolved": "2.1.9"
+      },
+      {
+        "id": "Microsoft.WindowsAppSDK.ML",
+        "resolved": "2.1.94"
+      },
+      {
+        "id": "Microsoft.WindowsAppSDK.Runtime",
+        "resolved": "2.5.1"
+      },
+      {
+        "id": "Microsoft.WindowsAppSDK.Search",
+        "resolved": "2.5.5"
+      },
+      {
+        "id": "Microsoft.WindowsAppSDK.Widgets",
+        "resolved": "2.0.5"
+      },
+      {
+        "id": "Microsoft.WindowsAppSDK.WinUI",
+        "resolved": "2.3.9"
+      },
+      {
+        "id": "PlasterSkull.Framework.Core",
+        "resolved": "0.1.0"
+      },
+      {
+        "id": "Polly",
+        "resolved": "7.2.4"
+      },
+      {
+        "id": "Polly.Extensions.Http",
+        "resolved": "3.0.0"
+      },
+      {
+        "id": "SerializerFoundation",
+        "resolved": "1.4.2"
+      },
+      {
+        "id": "SQLite",
+        "resolved": "3.53.4"
+      },
+      {
+        "id": "SQLitePCLRaw.bundle_e_sqlite3",
+        "resolved": "3.0.5"
+      },
+      {
+        "id": "SQLitePCLRaw.config.e_sqlite3",
+        "resolved": "3.0.5"
+      },
+      {
+        "id": "SQLitePCLRaw.core",
+        "resolved": "3.0.5"
+      },
+      {
+        "id": "SQLitePCLRaw.lib.e_sqlite3",
+        "resolved": "3.53.3"
+      },
+      {
+        "id": "SQLitePCLRaw.provider.e_sqlite3",
+        "resolved": "3.0.5"
+      },
+      {
+        "id": "StronglyTypedId",
+        "resolved": "1.0.0-beta08"
+      },
+      {
+        "id": "System.IO.Hashing",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "System.Linq.Async",
+        "resolved": "6.0.3"
+      },
+      {
+        "id": "System.Numerics.Tensors",
+        "resolved": "9.0.0"
+      },
+      {
+        "id": "System.Reactive",
+        "resolved": "7.0.0"
+      },
+      {
+        "id": "ZString",
+        "resolved": "2.6.0"
+      }
+    ]
+  },
+  {
+    "project": "src/dotnet/Apps/MemeApp.Local.AppHost/MemeApp.Local.AppHost.csproj",
+    "framework": "net11.0",
+    "direct": [
+      {
+        "id": "Aspire.Hosting.AppHost",
+        "resolved": "17.0.0"
+      },
+      {
+        "id": "Aspire.Hosting.Dotnet",
+        "resolved": "17.0.0"
+      }
+    ],
+    "transitive": [
+      {
+        "id": "Aspire.Hosting",
+        "resolved": "17.0.0"
+      },
+      {
+        "id": "AspNetCore.HealthChecks.Uris",
+        "resolved": "9.0.0"
+      },
+      {
+        "id": "Fractions",
+        "resolved": "7.3.0"
+      },
+      {
+        "id": "Google.Protobuf",
+        "resolved": "3.36.1"
+      },
+      {
+        "id": "Grpc.AspNetCore",
+        "resolved": "2.83.0"
+      },
+      {
+        "id": "Grpc.AspNetCore.Server",
+        "resolved": "2.83.0"
+      },
+      {
+        "id": "Grpc.AspNetCore.Server.ClientFactory",
+        "resolved": "2.83.0"
+      },
+      {
+        "id": "Grpc.Core.Api",
+        "resolved": "2.83.0"
+      },
+      {
+        "id": "Grpc.Net.Client",
+        "resolved": "2.83.0"
+      },
+      {
+        "id": "Grpc.Net.ClientFactory",
+        "resolved": "2.83.0"
+      },
+      {
+        "id": "Grpc.Net.Common",
+        "resolved": "2.83.0"
+      },
+      {
+        "id": "Grpc.Tools",
+        "resolved": "2.83.0"
+      },
+      {
+        "id": "Hex1b",
+        "resolved": "0.173.0"
+      },
+      {
+        "id": "KubernetesClient",
+        "resolved": "19.0.2"
+      },
+      {
+        "id": "MessagePack",
+        "resolved": "2.5.307"
+      },
+      {
+        "id": "MessagePack.Annotations",
+        "resolved": "2.5.307"
+      },
+      {
+        "id": "Microsoft.Extensions.AI.Abstractions",
+        "resolved": "10.5.2"
+      },
+      {
+        "id": "Microsoft.Extensions.Configuration",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Configuration.Binder",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Configuration.CommandLine",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Configuration.EnvironmentVariables",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Configuration.FileExtensions",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Configuration.Json",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Configuration.UserSecrets",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.DependencyInjection",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Diagnostics",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Diagnostics.HealthChecks",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Diagnostics.HealthChecks.Abstractions",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.FileProviders.Physical",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.FileSystemGlobbing",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Hosting",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Http",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Logging",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Logging.Configuration",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Logging.Console",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Logging.Debug",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Logging.EventLog",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Logging.EventSource",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Options.ConfigurationExtensions",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.NET.StringTools",
+        "resolved": "18.4.0"
+      },
+      {
+        "id": "Microsoft.VisualStudio.Threading.Only",
+        "resolved": "17.14.15"
+      },
+      {
+        "id": "Microsoft.VisualStudio.Validation",
+        "resolved": "17.13.22"
+      },
+      {
+        "id": "Microsoft.Win32.SystemEvents",
+        "resolved": "6.0.0"
+      },
+      {
+        "id": "ModelContextProtocol",
+        "resolved": "1.4.1"
+      },
+      {
+        "id": "ModelContextProtocol.Core",
+        "resolved": "1.4.1"
+      },
+      {
+        "id": "Nerdbank.MessagePack",
+        "resolved": "1.2.4"
+      },
+      {
+        "id": "Nerdbank.Streams",
+        "resolved": "2.13.16"
+      },
+      {
+        "id": "Newtonsoft.Json",
+        "resolved": "13.0.4"
+      },
+      {
+        "id": "OpenTelemetry",
+        "resolved": "1.18.0"
+      },
+      {
+        "id": "OpenTelemetry.Api",
+        "resolved": "1.18.0"
+      },
+      {
+        "id": "OpenTelemetry.Api.ProviderBuilderExtensions",
+        "resolved": "1.18.0"
+      },
+      {
+        "id": "OpenTelemetry.Exporter.OpenTelemetryProtocol",
+        "resolved": "1.18.0"
+      },
+      {
+        "id": "OpenTelemetry.Extensions.Hosting",
+        "resolved": "1.18.0"
+      },
+      {
+        "id": "Polly.Core",
+        "resolved": "8.7.0"
+      },
+      {
+        "id": "PolyType",
+        "resolved": "1.3.1"
+      },
+      {
+        "id": "QRCoder",
+        "resolved": "1.8.0"
+      },
+      {
+        "id": "Semver",
+        "resolved": "3.0.0"
+      },
+      {
+        "id": "StreamJsonRpc",
+        "resolved": "2.25.29"
+      },
+      {
+        "id": "System.Diagnostics.EventLog",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "System.Drawing.Common",
+        "resolved": "6.0.0"
+      },
+      {
+        "id": "System.IO.Hashing",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "YamlDotNet",
+        "resolved": "18.1.0"
+      }
+    ]
+  },
+  {
+    "project": "src/dotnet/Apps/MemeApp.Apps.SystemHost/MemeApp.Apps.SystemHost.csproj",
+    "framework": "net11.0",
+    "direct": [
+      {
+        "id": "Aspire.Hosting.AppHost",
+        "resolved": "17.0.0"
+      },
+      {
+        "id": "Aspire.Hosting.Dotnet",
+        "resolved": "17.0.0"
+      }
+    ],
+    "transitive": [
+      {
+        "id": "Aspire.Hosting",
+        "resolved": "17.0.0"
+      },
+      {
+        "id": "AspNetCore.HealthChecks.Uris",
+        "resolved": "9.0.0"
+      },
+      {
+        "id": "Fractions",
+        "resolved": "7.3.0"
+      },
+      {
+        "id": "Google.Protobuf",
+        "resolved": "3.36.1"
+      },
+      {
+        "id": "Grpc.AspNetCore",
+        "resolved": "2.83.0"
+      },
+      {
+        "id": "Grpc.AspNetCore.Server",
+        "resolved": "2.83.0"
+      },
+      {
+        "id": "Grpc.AspNetCore.Server.ClientFactory",
+        "resolved": "2.83.0"
+      },
+      {
+        "id": "Grpc.Core.Api",
+        "resolved": "2.83.0"
+      },
+      {
+        "id": "Grpc.Net.Client",
+        "resolved": "2.83.0"
+      },
+      {
+        "id": "Grpc.Net.ClientFactory",
+        "resolved": "2.83.0"
+      },
+      {
+        "id": "Grpc.Net.Common",
+        "resolved": "2.83.0"
+      },
+      {
+        "id": "Grpc.Tools",
+        "resolved": "2.83.0"
+      },
+      {
+        "id": "Hex1b",
+        "resolved": "0.173.0"
+      },
+      {
+        "id": "KubernetesClient",
+        "resolved": "19.0.2"
+      },
+      {
+        "id": "MessagePack",
+        "resolved": "2.5.307"
+      },
+      {
+        "id": "MessagePack.Annotations",
+        "resolved": "2.5.307"
+      },
+      {
+        "id": "Microsoft.Extensions.AI.Abstractions",
+        "resolved": "10.5.2"
+      },
+      {
+        "id": "Microsoft.Extensions.Configuration",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Configuration.Binder",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Configuration.CommandLine",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Configuration.EnvironmentVariables",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Configuration.FileExtensions",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Configuration.Json",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Configuration.UserSecrets",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.DependencyInjection",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Diagnostics",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Diagnostics.HealthChecks",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Diagnostics.HealthChecks.Abstractions",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.FileProviders.Physical",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.FileSystemGlobbing",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Hosting",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Http",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Logging",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Logging.Configuration",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Logging.Console",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Logging.Debug",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Logging.EventLog",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Logging.EventSource",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Options.ConfigurationExtensions",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.NET.StringTools",
+        "resolved": "18.4.0"
+      },
+      {
+        "id": "Microsoft.VisualStudio.Threading.Only",
+        "resolved": "17.14.15"
+      },
+      {
+        "id": "Microsoft.VisualStudio.Validation",
+        "resolved": "17.13.22"
+      },
+      {
+        "id": "Microsoft.Win32.SystemEvents",
+        "resolved": "6.0.0"
+      },
+      {
+        "id": "ModelContextProtocol",
+        "resolved": "1.4.1"
+      },
+      {
+        "id": "ModelContextProtocol.Core",
+        "resolved": "1.4.1"
+      },
+      {
+        "id": "Nerdbank.MessagePack",
+        "resolved": "1.2.4"
+      },
+      {
+        "id": "Nerdbank.Streams",
+        "resolved": "2.13.16"
+      },
+      {
+        "id": "Newtonsoft.Json",
+        "resolved": "13.0.4"
+      },
+      {
+        "id": "OpenTelemetry",
+        "resolved": "1.18.0"
+      },
+      {
+        "id": "OpenTelemetry.Api",
+        "resolved": "1.18.0"
+      },
+      {
+        "id": "OpenTelemetry.Api.ProviderBuilderExtensions",
+        "resolved": "1.18.0"
+      },
+      {
+        "id": "OpenTelemetry.Exporter.OpenTelemetryProtocol",
+        "resolved": "1.18.0"
+      },
+      {
+        "id": "OpenTelemetry.Extensions.Hosting",
+        "resolved": "1.18.0"
+      },
+      {
+        "id": "Polly.Core",
+        "resolved": "8.7.0"
+      },
+      {
+        "id": "PolyType",
+        "resolved": "1.3.1"
+      },
+      {
+        "id": "QRCoder",
+        "resolved": "1.8.0"
+      },
+      {
+        "id": "Semver",
+        "resolved": "3.0.0"
+      },
+      {
+        "id": "StreamJsonRpc",
+        "resolved": "2.25.29"
+      },
+      {
+        "id": "System.Diagnostics.EventLog",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "System.Drawing.Common",
+        "resolved": "6.0.0"
+      },
+      {
+        "id": "System.IO.Hashing",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "YamlDotNet",
+        "resolved": "18.1.0"
+      }
+    ]
+  },
+  {
+    "project": "src/dotnet/Apps/MemeApp.Apps.ServerHost/MemeApp.Apps.ServerHost.csproj",
+    "framework": "net11.0",
+    "direct": [
+      {
+        "id": "Microsoft.AspNetCore.App.Internal.Assets",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Data.Sqlite",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "SQLitePCLRaw.lib.e_sqlite3",
+        "resolved": "3.53.3"
+      }
+    ],
+    "transitive": [
+      {
+        "id": "ActualLab.CommandR",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Core",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Fusion",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Fusion.Blazor",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Fusion.EntityFramework",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Fusion.EntityFramework.Npgsql",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Fusion.Ext.Backend.Contracts",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Fusion.Ext.Contracts",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Fusion.Ext.Services",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Fusion.Server",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Interception",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Rpc",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Rpc.Server",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Serialization.MemoryPack",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Serialization.NewtonsoftJson",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "AWSSDK.Core",
+        "resolved": "3.7.0"
+      },
+      {
+        "id": "AWSSDK.S3",
+        "resolved": "3.7.0"
+      },
+      {
+        "id": "MemoryPack.Core",
+        "resolved": "1.21.4"
+      },
+      {
+        "id": "MessagePack",
+        "resolved": "4.0.0"
+      },
+      {
+        "id": "Microsoft.AspNetCore.Components.WebAssembly",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Data.Sqlite.Core",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.EntityFrameworkCore",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.EntityFrameworkCore.Abstractions",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.EntityFrameworkCore.Analyzers",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.EntityFrameworkCore.Relational",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.AmbientMetadata.Application",
+        "resolved": "11.1.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Compliance.Abstractions",
+        "resolved": "11.1.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Compliance.Redaction",
+        "resolved": "11.1.0"
+      },
+      {
+        "id": "Microsoft.Extensions.DependencyInjection.AutoActivation",
+        "resolved": "11.1.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Diagnostics.ExceptionSummarization",
+        "resolved": "11.1.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Http.Diagnostics",
+        "resolved": "11.1.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Http.Polly",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.Http.Resilience",
+        "resolved": "11.1.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Resilience",
+        "resolved": "11.1.0"
+      },
+      {
+        "id": "Microsoft.Extensions.ServiceDiscovery",
+        "resolved": "11.1.0"
+      },
+      {
+        "id": "Microsoft.Extensions.ServiceDiscovery.Abstractions",
+        "resolved": "11.1.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Telemetry",
+        "resolved": "11.1.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Telemetry.Abstractions",
+        "resolved": "11.1.0"
+      },
+      {
+        "id": "Microsoft.JSInterop.WebAssembly",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Newtonsoft.Json",
+        "resolved": "13.0.4"
+      },
+      {
+        "id": "Npgsql",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Npgsql.EntityFrameworkCore.PostgreSQL",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "OpenTelemetry",
+        "resolved": "1.16.0"
+      },
+      {
+        "id": "OpenTelemetry.Api",
+        "resolved": "1.16.0"
+      },
+      {
+        "id": "OpenTelemetry.Api.ProviderBuilderExtensions",
+        "resolved": "1.16.0"
+      },
+      {
+        "id": "OpenTelemetry.Exporter.OpenTelemetryProtocol",
+        "resolved": "1.16.0"
+      },
+      {
+        "id": "OpenTelemetry.Extensions.Hosting",
+        "resolved": "1.16.0"
+      },
+      {
+        "id": "OpenTelemetry.Instrumentation.AspNetCore",
+        "resolved": "1.16.0"
+      },
+      {
+        "id": "OpenTelemetry.Instrumentation.Http",
+        "resolved": "1.16.0"
+      },
+      {
+        "id": "OpenTelemetry.Instrumentation.Runtime",
+        "resolved": "1.16.0"
+      },
+      {
+        "id": "PlasterSkull.Framework.Core",
+        "resolved": "0.1.0"
+      },
+      {
+        "id": "Polly",
+        "resolved": "7.2.4"
+      },
+      {
+        "id": "Polly.Core",
+        "resolved": "8.7.0"
+      },
+      {
+        "id": "Polly.Extensions",
+        "resolved": "8.7.0"
+      },
+      {
+        "id": "Polly.Extensions.Http",
+        "resolved": "3.0.0"
+      },
+      {
+        "id": "Polly.RateLimiting",
+        "resolved": "8.7.0"
+      },
+      {
+        "id": "SerializerFoundation",
+        "resolved": "1.4.2"
+      },
+      {
+        "id": "SQLite",
+        "resolved": "3.53.4"
+      },
+      {
+        "id": "SQLitePCLRaw.bundle_e_sqlite3",
+        "resolved": "3.0.5"
+      },
+      {
+        "id": "SQLitePCLRaw.config.e_sqlite3",
+        "resolved": "3.0.5"
+      },
+      {
+        "id": "SQLitePCLRaw.core",
+        "resolved": "3.0.5"
+      },
+      {
+        "id": "SQLitePCLRaw.provider.e_sqlite3",
+        "resolved": "3.0.5"
+      },
+      {
+        "id": "StronglyTypedId",
+        "resolved": "1.0.0-beta08"
+      },
+      {
+        "id": "System.IO.Hashing",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "System.Linq.Async",
+        "resolved": "6.0.3"
+      },
+      {
+        "id": "System.Reactive",
+        "resolved": "7.0.0"
+      },
+      {
+        "id": "ZString",
+        "resolved": "2.6.0"
+      }
+    ]
+  },
+  {
+    "project": "src/dotnet/Apps/MemeApp.Local.Server/MemeApp.Local.Server.csproj",
+    "framework": "net11.0",
+    "direct": [
+      {
+        "id": "ActualLab.Fusion.Server",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "Microsoft.EntityFrameworkCore.Sqlite",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "SQLitePCLRaw.lib.e_sqlite3",
+        "resolved": "3.53.3"
+      },
+      {
+        "id": "System.Security.Cryptography.ProtectedData",
+        "resolved": "11.0.1"
+      }
+    ],
+    "transitive": [
+      {
+        "id": "ActualLab.CommandR",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Core",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Fusion",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Fusion.Blazor",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Interception",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Rpc",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Rpc.Server",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "MessagePack",
+        "resolved": "4.0.0"
+      },
+      {
+        "id": "Microsoft.AspNetCore.Components.WebAssembly",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.AspNetCore.Identity.EntityFrameworkCore",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Data.Sqlite",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Data.Sqlite.Core",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.EntityFrameworkCore",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.EntityFrameworkCore.Abstractions",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.EntityFrameworkCore.Analyzers",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.EntityFrameworkCore.Relational",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.EntityFrameworkCore.Sqlite.Core",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.DependencyModel",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.JSInterop.WebAssembly",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "SerializerFoundation",
+        "resolved": "1.4.2"
+      },
+      {
+        "id": "SQLite",
+        "resolved": "3.53.4"
+      },
+      {
+        "id": "SQLitePCLRaw.bundle_e_sqlite3",
+        "resolved": "3.0.5"
+      },
+      {
+        "id": "SQLitePCLRaw.config.e_sqlite3",
+        "resolved": "3.0.5"
+      },
+      {
+        "id": "SQLitePCLRaw.core",
+        "resolved": "3.0.5"
+      },
+      {
+        "id": "SQLitePCLRaw.provider.e_sqlite3",
+        "resolved": "3.0.5"
+      },
+      {
+        "id": "System.IO.Hashing",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "System.Reactive",
+        "resolved": "7.0.0"
+      },
+      {
+        "id": "ZString",
+        "resolved": "2.6.0"
+      }
+    ]
+  },
+  {
+    "project": "tests/MemeApp.Local.Rpc.Smoke/MemeApp.Local.Rpc.Smoke.csproj",
+    "framework": "net11.0",
+    "direct": [
+      {
+        "id": "ActualLab.Fusion.Server",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "Microsoft.EntityFrameworkCore.Sqlite",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "SQLitePCLRaw.lib.e_sqlite3",
+        "resolved": "3.53.3"
+      }
+    ],
+    "transitive": [
+      {
+        "id": "ActualLab.CommandR",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Core",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Fusion",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Fusion.Blazor",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Interception",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Rpc",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Rpc.Server",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "MessagePack",
+        "resolved": "4.0.0"
+      },
+      {
+        "id": "Microsoft.AspNetCore.Components.WebAssembly",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.AspNetCore.Identity.EntityFrameworkCore",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Data.Sqlite",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Data.Sqlite.Core",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.EntityFrameworkCore",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.EntityFrameworkCore.Abstractions",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.EntityFrameworkCore.Analyzers",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.EntityFrameworkCore.Relational",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.EntityFrameworkCore.Sqlite.Core",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.DependencyModel",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.JSInterop.WebAssembly",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "SerializerFoundation",
+        "resolved": "1.4.2"
+      },
+      {
+        "id": "SQLite",
+        "resolved": "3.53.4"
+      },
+      {
+        "id": "SQLitePCLRaw.bundle_e_sqlite3",
+        "resolved": "3.0.5"
+      },
+      {
+        "id": "SQLitePCLRaw.config.e_sqlite3",
+        "resolved": "3.0.5"
+      },
+      {
+        "id": "SQLitePCLRaw.core",
+        "resolved": "3.0.5"
+      },
+      {
+        "id": "SQLitePCLRaw.provider.e_sqlite3",
+        "resolved": "3.0.5"
+      },
+      {
+        "id": "System.IO.Hashing",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "System.Reactive",
+        "resolved": "7.0.0"
+      },
+      {
+        "id": "ZString",
+        "resolved": "2.6.0"
+      }
+    ]
+  },
+  {
+    "project": "test-impl/users-model/UsersModel.Checks.csproj",
+    "framework": "net11.0",
+    "direct": [
+      {
+        "id": "Microsoft.EntityFrameworkCore.Sqlite",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "SQLitePCLRaw.lib.e_sqlite3",
+        "resolved": "3.53.3"
+      }
+    ],
+    "transitive": [
+      {
+        "id": "ActualLab.CommandR",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Core",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Fusion",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Fusion.Blazor",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Fusion.EntityFramework",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Fusion.EntityFramework.Npgsql",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Fusion.Ext.Backend.Contracts",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Fusion.Ext.Contracts",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Fusion.Ext.Services",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Fusion.Server",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Interception",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Rpc",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Rpc.Server",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Serialization.MemoryPack",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "ActualLab.Serialization.NewtonsoftJson",
+        "resolved": "16.2.45"
+      },
+      {
+        "id": "MemoryPack.Core",
+        "resolved": "1.21.4"
+      },
+      {
+        "id": "MessagePack",
+        "resolved": "4.0.0"
+      },
+      {
+        "id": "Microsoft.AspNetCore.Authorization",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.AspNetCore.Components",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.AspNetCore.Components.Analyzers",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.AspNetCore.Components.Authorization",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.AspNetCore.Components.Forms",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.AspNetCore.Components.Web",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.AspNetCore.Components.WebAssembly",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.AspNetCore.Metadata",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Data.Sqlite.Core",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.EntityFrameworkCore",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.EntityFrameworkCore.Abstractions",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.EntityFrameworkCore.Analyzers",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.EntityFrameworkCore.Relational",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.EntityFrameworkCore.Sqlite.Core",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.Caching.Memory",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.Configuration",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.Configuration.Binder",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.Configuration.EnvironmentVariables",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Configuration.FileExtensions",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Configuration.Json",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.DependencyInjection",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.DependencyModel",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.Diagnostics",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.FileProviders.Physical",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.FileSystemGlobbing",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Http",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.Http.Polly",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.Localization.Abstractions",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.Extensions.Logging",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.Logging.Debug",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.Options.ConfigurationExtensions",
+        "resolved": "11.0.1"
+      },
+      {
+        "id": "Microsoft.Extensions.Validation",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.JSInterop",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Microsoft.JSInterop.WebAssembly",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Newtonsoft.Json",
+        "resolved": "13.0.4"
+      },
+      {
+        "id": "Npgsql",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "Npgsql.EntityFrameworkCore.PostgreSQL",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "PlasterSkull.Framework.Core",
+        "resolved": "0.1.0"
+      },
+      {
+        "id": "Polly",
+        "resolved": "7.2.4"
+      },
+      {
+        "id": "Polly.Extensions.Http",
+        "resolved": "3.0.0"
+      },
+      {
+        "id": "SerializerFoundation",
+        "resolved": "1.4.2"
+      },
+      {
+        "id": "SQLite",
+        "resolved": "3.53.4"
+      },
+      {
+        "id": "SQLitePCLRaw.bundle_e_sqlite3",
+        "resolved": "3.0.5"
+      },
+      {
+        "id": "SQLitePCLRaw.config.e_sqlite3",
+        "resolved": "3.0.5"
+      },
+      {
+        "id": "SQLitePCLRaw.core",
+        "resolved": "3.0.5"
+      },
+      {
+        "id": "SQLitePCLRaw.provider.e_sqlite3",
+        "resolved": "3.0.5"
+      },
+      {
+        "id": "StronglyTypedId",
+        "resolved": "1.0.0-beta08"
+      },
+      {
+        "id": "System.IO.Hashing",
+        "resolved": "11.0.0"
+      },
+      {
+        "id": "System.Linq.Async",
+        "resolved": "6.0.3"
+      },
+      {
+        "id": "System.Reactive",
+        "resolved": "7.0.0"
+      },
+      {
+        "id": "ZString",
+        "resolved": "2.6.0"
+      }
+    ]
+  }
+]
