@@ -5,6 +5,8 @@ description: Use when applying an approved domain spec delta to existing MemeApp
 
 # MemeApp Domain Implementation Update
 
+Paths beginning with `docs/` or `src/` in this skill are relative to the repository root, not the skill directory. Load the prerequisite skill with the `skill` tool by its exact ID when needed.
+
 ## Overview
 
 Given an approved spec delta, apply changes to existing `src/dotnet/Domains/<Name>/` code.
@@ -13,7 +15,7 @@ Given an approved spec delta, apply changes to existing `src/dotnet/Domains/<Nam
 
 No new .csproj, no new slnx project entries — project scaffolding already exists.
 
-For any style questions see `.claude/knowledge/code-style/README.md`.
+For any style questions see `docs/knowledge/code-style/README.md`.
 
 ## Change Types
 

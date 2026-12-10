@@ -2,54 +2,54 @@
   <Folder Name="/.claude/">
     <File Path=".claude/settings.local.json" />
   </Folder>
-  <Folder Name="/.claude/knowledge/project/">
-    <File Path=".claude/knowledge/project/README.md" />
-    <File Path=".claude/knowledge/project/overview.md" />
+  <Folder Name="/docs/knowledge/project/">
+    <File Path="docs/knowledge/project/README.md" />
+    <File Path="docs/knowledge/project/overview.md" />
   </Folder>
-  <Folder Name="/.claude/knowledge/project/domains/Users/">
-    <File Path=".claude/knowledge/project/domains/Users/README.md" />
+  <Folder Name="/docs/knowledge/project/domains/Users/">
+    <File Path="docs/knowledge/project/domains/Users/README.md" />
   </Folder>
-  <Folder Name="/.claude/knowledge/project/domains/Memes/">
-    <File Path=".claude/knowledge/project/domains/Memes/README.md" />
+  <Folder Name="/docs/knowledge/project/domains/Memes/">
+    <File Path="docs/knowledge/project/domains/Memes/README.md" />
   </Folder>
-  <Folder Name="/.claude/skills/" />
-  <Folder Name="/.claude/skills/memeapp-domain-spec/">
-    <File Path=".claude/skills/memeapp-domain-spec/SKILL.md" />
+  <Folder Name="/.opencode/skills/" />
+  <Folder Name="/.opencode/skills/memeapp-domain-spec/">
+    <File Path=".opencode/skills/memeapp-domain-spec/SKILL.md" />
   </Folder>
-  <Folder Name="/.claude/skills/memeapp-domain-impl/">
-    <File Path=".claude/skills/memeapp-domain-impl/SKILL.md" />
+  <Folder Name="/.opencode/skills/memeapp-domain-impl/">
+    <File Path=".opencode/skills/memeapp-domain-impl/SKILL.md" />
   </Folder>
-  <Folder Name="/.claude/skills/memeapp-domain-spec-update/">
-    <File Path=".claude/skills/memeapp-domain-spec-update/SKILL.md" />
+  <Folder Name="/.opencode/skills/memeapp-domain-spec-update/">
+    <File Path=".opencode/skills/memeapp-domain-spec-update/SKILL.md" />
   </Folder>
-  <Folder Name="/.claude/skills/memeapp-domain-impl-update/">
-    <File Path=".claude/skills/memeapp-domain-impl-update/SKILL.md" />
+  <Folder Name="/.opencode/skills/memeapp-domain-impl-update/">
+    <File Path=".opencode/skills/memeapp-domain-impl-update/SKILL.md" />
   </Folder>
-  <Folder Name="/.claude/knowledge/" />
-  <Folder Name="/.claude/knowledge/architecture/">
-    <File Path=".claude/knowledge/architecture/README.md" />
-    <File Path=".claude/knowledge/architecture/overview.md" />
-    <File Path=".claude/knowledge/architecture/fusion.md" />
+  <Folder Name="/docs/knowledge/" />
+  <Folder Name="/docs/knowledge/architecture/">
+    <File Path="docs/knowledge/architecture/README.md" />
+    <File Path="docs/knowledge/architecture/overview.md" />
+    <File Path="docs/knowledge/architecture/fusion.md" />
   </Folder>
-  <Folder Name="/.claude/knowledge/code-style/">
-    <File Path=".claude/knowledge/code-style/README.md" />
-    <File Path=".claude/knowledge/code-style/naming.md" />
-    <File Path=".claude/knowledge/code-style/file-namespace.md" />
-    <File Path=".claude/knowledge/code-style/di-modules.md" />
-    <File Path=".claude/knowledge/code-style/async.md" />
-    <File Path=".claude/knowledge/code-style/formatting.md" />
-    <File Path=".claude/knowledge/code-style/blazor-ui.md" />
-    <File Path=".claude/knowledge/code-style/strongly-typed-id.md" />
-    <File Path=".claude/knowledge/code-style/testing.md" />
+  <Folder Name="/docs/knowledge/code-style/">
+    <File Path="docs/knowledge/code-style/README.md" />
+    <File Path="docs/knowledge/code-style/naming.md" />
+    <File Path="docs/knowledge/code-style/file-namespace.md" />
+    <File Path="docs/knowledge/code-style/di-modules.md" />
+    <File Path="docs/knowledge/code-style/async.md" />
+    <File Path="docs/knowledge/code-style/formatting.md" />
+    <File Path="docs/knowledge/code-style/blazor-ui.md" />
+    <File Path="docs/knowledge/code-style/strongly-typed-id.md" />
+    <File Path="docs/knowledge/code-style/testing.md" />
   </Folder>
-  <Folder Name="/.claude/knowledge/code-style/fusion/">
-    <File Path=".claude/knowledge/code-style/fusion/README.md" />
-    <File Path=".claude/knowledge/code-style/fusion/interfaces.md" />
-    <File Path=".claude/knowledge/code-style/fusion/implementation.md" />
-    <File Path=".claude/knowledge/code-style/fusion/invalidation.md" />
-    <File Path=".claude/knowledge/code-style/fusion/registration.md" />
-    <File Path=".claude/knowledge/code-style/fusion/session-auth.md" />
-    <File Path=".claude/knowledge/code-style/fusion/blazor.md" />
+  <Folder Name="/docs/knowledge/code-style/fusion/">
+    <File Path="docs/knowledge/code-style/fusion/README.md" />
+    <File Path="docs/knowledge/code-style/fusion/interfaces.md" />
+    <File Path="docs/knowledge/code-style/fusion/implementation.md" />
+    <File Path="docs/knowledge/code-style/fusion/invalidation.md" />
+    <File Path="docs/knowledge/code-style/fusion/registration.md" />
+    <File Path="docs/knowledge/code-style/fusion/session-auth.md" />
+    <File Path="docs/knowledge/code-style/fusion/blazor.md" />
   </Folder>
   <Folder Name="/cmd/" />
   <Folder Name="/src/" />
@@ -81,7 +81,7 @@
     <File Path=".editorconfig" />
     <File Path=".filenesting.json" />
     <File Path=".gitignore" />
-    <File Path="CLAUDE.md" />
+    <File Path="AGENTS.md" />
     <File Path="Directory.Build.props" />
     <File Path="Directory.Packages.props" />
     <File Path="dotnet-tools.json" />

@@ -1,8 +1,16 @@
 # OpenSpec in MemeApp
 
 The project uses the OpenSpec 2.3.0 core workflow with project-local
-OpenCode skills. Existing `CLAUDE.md` and `.claude/knowledge/` instructions
-remain authoritative; this setup does not replace them.
+OpenCode skills. `AGENTS.md` and the relevant `docs/knowledge/` indexes provide project guidance.
+
+OpenCode V2 loads `AGENTS.md` in preference to `CLAUDE.md` in the same directory.
+Domain skills are native project skills in `.opencode/skills/`; OpenSpec's
+generated skills remain in the supported `.agents/skills/` compatibility source.
+V2 does not enforce the generated `allowed-tools` frontmatter: permissions are
+controlled by OpenCode configuration. Claude Code users no longer receive a
+project `CLAUDE.md` or project-local Claude skills; use `AGENTS.md` and the
+native skills where supported. The existing `.claude/settings.local.json` is
+user configuration and is intentionally unchanged.
 
 ## Setup
 
