@@ -87,6 +87,18 @@ try
     app.UseWebSockets();
     var rejectedFrames = 0;
     app.UseBoundedWebSockets(512 * 1024, () => Interlocked.Increment(ref rejectedFrames));
+    // Fusion 16 applies a smaller pre-handshake frame limit, so exercise the
+    // application's independent fragmented-message limit on a draining endpoint.
+    app.Map("/bounded-test", async context =>
+    {
+        using var socket = await context.WebSockets.AcceptWebSocketAsync();
+        var buffer = new byte[8192];
+        try {
+            while (socket.State == WebSocketState.Open)
+                await socket.ReceiveAsync(new ArraySegment<byte>(buffer), context.RequestAborted);
+        }
+        catch (WebSocketException) { }
+    });
     app.MapRpcWebSocketServer();
     await app.StartAsync();
     try
@@ -303,7 +315,7 @@ try
         await ExpectDenied<UnauthorizedAccessException>(() => api.Read(newAlice, item, ct));
         using (var attacker = new ClientWebSocket())
         {
-            var address = new UriBuilder(app.Urls.Single()) { Scheme = "ws", Path = "/rpc/ws", Query = "f=json5np&clientId=oversized-test" }.Uri;
+            var address = new UriBuilder(app.Urls.Single()) { Scheme = "ws", Path = "/bounded-test" }.Uri;
             await attacker.ConnectAsync(address, ct);
             var oversized = new byte[300_000];
             await attacker.SendAsync(oversized, WebSocketMessageType.Text, false, ct);

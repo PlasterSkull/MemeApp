@@ -1,5 +1,5 @@
 var builder = DistributedApplication.CreateBuilder(args);
 
-builder.AddProject<Projects.MemeApp_Apps_ServerHost>("memeapp-apps-serverhost");
+builder.AddDotnetProject("memeapp-apps-serverhost", "../MemeApp.Apps.ServerHost/MemeApp.Apps.ServerHost.csproj");
 
 builder.Build().Run();

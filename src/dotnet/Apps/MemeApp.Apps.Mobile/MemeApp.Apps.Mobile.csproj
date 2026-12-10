@@ -2,9 +2,9 @@
 
     <PropertyGroup>
         <TargetFramework></TargetFramework>
-        <TargetFrameworks>net10.0-android</TargetFrameworks>
-        <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('windows'))">$(TargetFrameworks);net10.0-windows10.0.19041.0</TargetFrameworks>
-        <TargetFrameworks Condition="'$(DemoWindowsOnly)' == 'true'">net10.0-windows10.0.19041.0</TargetFrameworks>
+        <TargetFrameworks>net11.0-android</TargetFrameworks>
+        <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('windows'))">$(TargetFrameworks);net11.0-windows10.0.19041.0</TargetFrameworks>
+        <TargetFrameworks Condition="'$(DemoWindowsOnly)' == 'true'">net11.0-windows10.0.19041.0</TargetFrameworks>
 
         <!-- Note for MacCatalyst:
             The default runtime is maccatalyst-x64, except in Release config, in which case the default is maccatalyst-x64;maccatalyst-arm64.
@@ -71,8 +71,8 @@
     <ItemGroup>
         <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
         <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Maui" Version="$(MauiVersion)" />
-        <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.2" />
-        <PackageReference Include="ActualLab.Fusion" Version="12.4.6" />
+        <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="11.0.1" />
+        <PackageReference Include="ActualLab.Fusion" Version="$(ActualLabVersion)" />
         <ProjectReference Include="../MemeApp.Demo.Contracts/MemeApp.Demo.Contracts.csproj" />
         <ProjectReference Include="../MemeApp.Sync.Client/MemeApp.Sync.Client.csproj" />
         <ProjectReference Include="../MemeApp.Apps.UI.Core/MemeApp.Apps.UI.Core.csproj" />
