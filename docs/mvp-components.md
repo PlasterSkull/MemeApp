@@ -20,6 +20,9 @@ dotnet build src/dotnet/Apps/MemeApp.Local.Server
 dotnet build src/dotnet/Apps/MemeApp.Local.AppHost
 dotnet build tests/MemeApp.Local.External.Smoke
 dotnet build src/dotnet/Apps/MemeApp.Apps.Mobile -p:DemoWindowsOnly=true -f net11.0-windows10.0.19041.0 -r win-x64
+# Только одноразовые данные; выполнять при разрешённой локальной политике скриптов:
+& ./tests/MemeApp.Windows.Ui.Smoke/run.ps1 -Tls
+& ./tests/MemeApp.Windows.Ui.Smoke/run.ps1 -Tls -AccountLinks
 ```
 
 Тесты работают на временных или in-memory данных; два RPC-теста используют
@@ -27,7 +30,8 @@ dotnet build src/dotnet/Apps/MemeApp.Apps.Mobile -p:DemoWindowsOnly=true -f net1
 является проверкой на устройстве. Исторический полный Aspire smoke после
 миграции не запускался; проверки отдельных AppHost описаны в
 `dotnet11-migration-validation.md`. Старый Aspire smoke использует
-небезопасный транспорт Dashboard; не запускайте его в таком виде.
+небезопасный транспорт Dashboard; не запускайте его в таком виде. Windows UI
+smoke после миграции не запускался; не обходите системную политику исполнения.
 
 ## Аккаунты
 
