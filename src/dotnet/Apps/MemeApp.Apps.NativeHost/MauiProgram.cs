@@ -1,4 +1,8 @@
 ﻿using Microsoft.Extensions.Logging;
+#if DEBUG && MAUI_DEVFLOW
+using Microsoft.Maui.DevFlow.Agent;
+using Microsoft.Maui.DevFlow.Blazor;
+#endif
 
 namespace MemeApp.Apps.NativeHost;
 
@@ -15,6 +19,15 @@ public static class MauiProgram
 			});
 
 		builder.Services.AddMauiBlazorWebView();
+
+#if DEBUG && MAUI_DEVFLOW
+        builder.AddMauiDevFlowAgent(options =>
+        {
+            options.EnableFileLogging = false;
+            options.EnableNetworkMonitoring = false;
+        });
+        builder.AddMauiBlazorDevFlowTools();
+#endif
 
 #if DEBUG
 		builder.Services.AddBlazorWebViewDeveloperTools();

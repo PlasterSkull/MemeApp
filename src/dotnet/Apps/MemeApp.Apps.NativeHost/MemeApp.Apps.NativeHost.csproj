@@ -48,6 +48,16 @@
         <TargetPlatformMinVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</TargetPlatformMinVersion>
     </PropertyGroup>
 
+    <!-- Explicit opt-in: DevFlow can inspect and modify the running app. -->
+    <PropertyGroup Condition="'$(Configuration)' == 'Debug' and '$(EnableMauiDevFlow)' == 'true'">
+        <DefineConstants>$(DefineConstants);MAUI_DEVFLOW</DefineConstants>
+    </PropertyGroup>
+
+    <ItemGroup Condition="'$(Configuration)' == 'Debug' and '$(EnableMauiDevFlow)' == 'true'">
+        <PackageReference Include="Microsoft.Maui.DevFlow.Agent" Version="0.1.0-preview.16.26607.2" />
+        <PackageReference Include="Microsoft.Maui.DevFlow.Blazor" Version="0.1.0-preview.16.26607.2" />
+    </ItemGroup>
+
     <ItemGroup>
         <!-- App Icon -->
         <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#512BD4" />
