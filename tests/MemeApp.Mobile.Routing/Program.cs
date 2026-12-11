@@ -1,5 +1,5 @@
 using System.Xml.Linq;
-using MemeApp.Apps.Mobile.Components;
+using MemeApp.Apps.UI.Core.App;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.AspNetCore.Components.Web;
@@ -13,10 +13,10 @@ static void Require(bool condition, string message)
         throw new InvalidOperationException(message);
 }
 
-var xaml = XDocument.Load("src/dotnet/Apps/MemeApp.Apps.Mobile/MainPage.xaml");
+var xaml = XDocument.Load("src/dotnet/Apps/MemeApp.Apps.NativeHost/MainPage.xaml");
 var webView = xaml.Descendants().Single(x => x.Name.LocalName == "BlazorWebView");
 Require(webView.Descendants().Single(x => x.Name.LocalName == "RootComponent")
-    .Attribute("ComponentType")?.Value == "{x:Type components:Routes}", "Mobile root does not mount its router.");
+    .Attribute("ComponentType")?.Value == "{x:Type shared:AppRouter}", "Native root does not mount the shared router.");
 
 var nav = new TestNavigation();
 var services = new ServiceCollection().AddLogging();
@@ -28,14 +28,14 @@ using var sp = services.BuildServiceProvider();
 await using var renderer = new HtmlRenderer(sp, sp.GetRequiredService<ILoggerFactory>());
 await renderer.Dispatcher.InvokeAsync(async () =>
 {
-    var root = await renderer.RenderComponentAsync<Routes>();
+    var root = await renderer.RenderComponentAsync<AppRouter>();
     Require(root.ToHtmlString().Contains("Registration and private libraries are not available yet"), "Home did not render shared shell.");
-    nav.Go("/shared");
-    Require(root.ToHtmlString().Contains("Registration and private libraries are not available yet"), "Shared route did not render.");
+    nav.Go("/not-found");
+    Require(root.ToHtmlString().Contains("not found", StringComparison.OrdinalIgnoreCase), "Shared not-found route did not render.");
     nav.Go("/");
     Require(root.ToHtmlString().Contains("Registration and private libraries are not available yet"), "Returning home failed.");
 });
-Console.WriteLine("PASS: actual mobile router renders shared shell; no backend behavior tested.");
+Console.WriteLine("PASS: native root mounts the actual shared router; no backend behavior tested.");
 
 sealed class TestNavigation : NavigationManager
 {

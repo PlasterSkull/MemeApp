@@ -1,6 +1,6 @@
 ﻿using Microsoft.Extensions.Logging;
 
-namespace MemeApp.Apps.Mobile;
+namespace MemeApp.Apps.NativeHost;
 
 public static class MauiProgram
 {

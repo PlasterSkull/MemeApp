@@ -1,4 +1,4 @@
-﻿namespace MemeApp.Apps.Mobile;
+﻿namespace MemeApp.Apps.NativeHost;
 
 public partial class MainPage : ContentPage
 {

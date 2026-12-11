@@ -10,6 +10,6 @@
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <ProjectReference Include="../../src/dotnet/Apps/MemeApp.Apps.Mobile/MemeApp.Apps.Mobile.csproj" AdditionalProperties="DemoWindowsOnly=true" />
+    <ProjectReference Include="../../src/dotnet/Apps/MemeApp.Apps.NativeHost/MemeApp.Apps.NativeHost.csproj" AdditionalProperties="NativeWindowsOnly=true" />
   </ItemGroup>
 </Project>

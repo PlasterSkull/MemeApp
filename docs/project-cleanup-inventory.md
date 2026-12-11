@@ -8,7 +8,7 @@ to implement those features, and no new host has been created.
 
 | Area | Assessment and action |
 |---|---|
-| Apps.Mobile | Retained MAUI platform shell, assets, router and shared UI reference; removed its demo/offline prototype pages and their service registrations. Its home now displays the existing shared placeholder, not a working library. |
+| Apps.NativeHost | Replaces Apps.Mobile as the Windows/Android MAUI platform host, retaining applicable platform resources and mounting the existing UI.Core router directly. Demo/offline pages and services were removed; the shared home is a placeholder, not a working library. |
 | Demo.Contracts, Demo.Server | Only the mobile demo and demo tests consumed these. Removed the demo stack and its tests, rather than treating test coverage as product use. |
 | Candidate.Server | A guarded disposable wrapper around Local.Services, used by its own smoke. Removed together with that smoke. |
 | Local.Contracts, Local.Services, Local.Server, Local.AppHost | A separate disposable application stack, not environment-specific configuration of ServerHost. Removed it and its prototype-specific RPC, Aspire and UI checks. |
@@ -26,9 +26,9 @@ Historical registration research is not a working authentication flow.
 ## Verification and limitations
 
 - `dotnet build MemeApp.slnx`: passed, with existing NU1510 warnings.
-- Windows and Android builds of `Apps.Mobile`: passed; no device/UI runtime
+- Windows and Android builds of `Apps.NativeHost`: passed; no device/UI runtime
   verification was performed.
-- `tests/MemeApp.Mobile.Routing` renders the real mobile router and shared
+- `tests/MemeApp.Mobile.Routing` checks the native XAML root and renders the real shared
   placeholder using synthetic Blazor infrastructure; it does not test a backend.
 - `tests/MemeApp.Users.Model` passed against the actual Users model using
   SQLite and Npgsql model inspection. The shared-shell HTTP check requires a
@@ -38,6 +38,11 @@ Historical registration research is not a working authentication flow.
 - Before deletion, `MemeApp.Sync.Smoke` failed at line 63 on unresolved V1
   operations during V2 activation. This baseline failure was not fixed and
   deleting the experiment is not a passing test result.
+- SystemHost registers NativeHost's Windows and Android resources using
+  preview `Aspire.Hosting.Maui`; no API reference, service discovery or tunnel
+  is configured. AppHost resource launch, emulator, TLS and telemetry were not
+  exercised. NativeHost is built separately from the workload-independent
+  solution; the same NativeHost project is intended for all environments.
 - Full local/production parity, functional accounts, library and sync, and
 integration with external resources remain future work subject to the
 separate architecture decision. The old prototype behavior was deliberately

@@ -1,4 +1,4 @@
-﻿namespace MemeApp.Apps.Mobile;
+﻿namespace MemeApp.Apps.NativeHost;
 
 public partial class App : Application
 {
@@ -9,6 +9,6 @@ public partial class App : Application
 
 	protected override Window CreateWindow(IActivationState? activationState)
 	{
-		return new Window(new MainPage()) { Title = "MemeApp.Apps.Mobile" };
+		return new Window(new MainPage()) { Title = "MemeApp" };
 	}
 }

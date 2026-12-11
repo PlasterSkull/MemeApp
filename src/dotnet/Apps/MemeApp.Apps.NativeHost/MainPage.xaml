@@ -1,12 +1,12 @@
 ﻿<?xml version="1.0" encoding="utf-8" ?>
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-             xmlns:components="clr-namespace:MemeApp.Apps.Mobile.Components"
-             x:Class="MemeApp.Apps.Mobile.MainPage">
+             xmlns:shared="clr-namespace:MemeApp.Apps.UI.Core.App;assembly=MemeApp.Apps.UI.Core"
+             x:Class="MemeApp.Apps.NativeHost.MainPage">
 
     <BlazorWebView x:Name="blazorWebView" HostPage="wwwroot/index.html">
         <BlazorWebView.RootComponents>
-            <RootComponent Selector="#app" ComponentType="{x:Type components:Routes}" />
+            <RootComponent Selector="#app" ComponentType="{x:Type shared:AppRouter}" />
         </BlazorWebView.RootComponents>
     </BlazorWebView>
 

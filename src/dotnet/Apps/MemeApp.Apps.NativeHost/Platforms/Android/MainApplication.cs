@@ -1,7 +1,7 @@
 ﻿using Android.App;
 using Android.Runtime;
 
-namespace MemeApp.Apps.Mobile;
+namespace MemeApp.Apps.NativeHost;
 
 [Application]
 public class MainApplication : MauiApplication
