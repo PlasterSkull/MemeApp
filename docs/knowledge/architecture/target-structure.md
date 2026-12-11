@@ -104,7 +104,7 @@ Aspire компонирует те же проекты `src/` и зависим�
 
 Перед будущей реализацией составить тесты: backend unit для границ и команд; integration для транзакций, прав, изменения и инвалидации запросов, нескольких пользователей и узлов; RPC client/server и сериализации на согласованных версиях. Проверить disconnect/reconnect, stale cache, отмену, logout/login и смену прав, подмену session и Origin. Для Windows и Android отдельно проверить запуск, доверие TLS, доступность API и handoff; UI/E2E — отдельное решение, но ручная проверка не заменяет автоматическую проверку backend. Результаты экспериментов в `test-impl/` не являются проверкой `src/`.
 
-Источники Actual Chat изучались выборочно на локальном снимке `db80062867fb43bc62cd7cc7c2ff32c0d59fd853`, с не проверенными на соответствие HEAD рабочими файлами; версии Fusion и поведение этого приложения не следует автоматически переносить в MemeApp. Публичные ссылки выше позволяют сверить исходники с указанным commit. Сборка и auth E2E в рамках MA-37 не выполнялись.
+Источники Actual Chat изучались выборочно на локальном снимке `db80062867fb43bc62cd7cc7c2ff32c0d59fd853`, с не проверенными на соответствие HEAD рабочими файлами; версии Fusion и поведение этого приложения не следует автоматически переносить в MemeApp. Публичная доступность исходников этого снимка не подтверждена; пути в локальной копии — `src/dotnet/App.Maui/Services/MauiAccountUI.cs` и `src/dotnet/Users.Service/Controllers/MauiAuthController.cs`. Сборка и auth E2E в рамках MA-37 не выполнялись.
 
 ## Вопросы и последовательность
 
@@ -118,7 +118,6 @@ Aspire компонирует те же проекты `src/` и зависим�
 
 - [Fusion: официальная документация](https://fusion.actuallab.net/), [RPC](https://fusion.actuallab.net/PartR), [аутентификация](https://fusion.actuallab.net/PartAA), [инвалидация](https://fusion.actuallab.net/PartO-IM), [persistent cache](https://fusion.actuallab.net/PartAC-PC).
 - [Fusion Samples: CounterService](https://github.com/ActualLab/Fusion.Samples/blob/master/src/HelloBlazorServer/Services/CounterService.cs) и [UI](https://github.com/ActualLab/Fusion.Samples/blob/master/src/HelloBlazorServer/Pages/Counter.razor).
-- [Actual Chat: MauiAccountUI](https://github.com/Actual-Chat/actual-chat/blob/db80062867fb43bc62cd7cc7c2ff32c0d59fd853/src/dotnet/App.Maui/Services/MauiAccountUI.cs), [MauiAuthController](https://github.com/Actual-Chat/actual-chat/blob/db80062867fb43bc62cd7cc7c2ff32c0d59fd853/src/dotnet/Users.Service/Controllers/MauiAuthController.cs).
 - [Aspire MAUI (preview)](https://aspire.dev/integrations/dotnet/maui/), [MAUI Hybrid](https://learn.microsoft.com/en-us/aspnet/core/blazor/hybrid/), [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252), [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700).
 
 Исследования ограничены указанными снимками и методами; сборка, runtime и end-to-end авторизация ими не подтверждены.
