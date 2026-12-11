@@ -3,6 +3,6 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../../src/dotnet/Experiments/PrivateMetadata/MemeApp.PrivateMetadata.Contracts/*.cs" Link="Contract/%(Filename)%(Extension)" />
+    <Compile Include="../MemeApp.PrivateMetadata.Contracts/*.cs" Link="Contract/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

@@ -1,7 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <ItemGroup>
-    <PackageReference Include="Microsoft.Data.Sqlite" />
-    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" />
-    <ProjectReference Include="../../Sync/MemeApp.Sync/MemeApp.Sync.csproj" />
-  </ItemGroup>
-</Project>

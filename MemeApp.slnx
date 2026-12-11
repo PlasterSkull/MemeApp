@@ -74,19 +74,6 @@
     <Project Path="src/dotnet/Infrastructure/MediaStorage/MemeApp.Infrastructure.MediaStorage.Contracts/MemeApp.Infrastructure.MediaStorage.Contracts.csproj" Id="443be76d-1e52-41a9-a288-f7d270c9ce1d" />
     <Project Path="src/dotnet/Infrastructure/MediaStorage/MemeApp.Infrastructure.MediaStorage/MemeApp.Infrastructure.MediaStorage.csproj" Id="3dd447a2-e11a-4532-89fa-478b2e1eda97" />
   </Folder>
-  <Folder Name="/src/dotnet/Experiments/Accounts/">
-    <Project Path="src/dotnet/Experiments/Accounts/MemeApp.Accounts.Prototype/MemeApp.Accounts.Prototype.csproj" />
-    <Project Path="src/dotnet/Experiments/Accounts/MemeApp.AccountMail.Queue/MemeApp.AccountMail.Queue.csproj" />
-  </Folder>
-  <Folder Name="/src/dotnet/Experiments/Library/">
-    <Project Path="src/dotnet/Experiments/Library/MemeApp.Library.Server/MemeApp.Library.Server.csproj" />
-  </Folder>
-  <Folder Name="/src/dotnet/Experiments/PrivateMetadata/">
-    <Project Path="src/dotnet/Experiments/PrivateMetadata/MemeApp.PrivateMetadata.Contracts/MemeApp.PrivateMetadata.Contracts.csproj" />
-  </Folder>
-  <Folder Name="/src/dotnet/Experiments/Sync/">
-    <Project Path="src/dotnet/Experiments/Sync/MemeApp.Sync/MemeApp.Sync.csproj" />
-  </Folder>
   <Folder Name="/src/dotnet/Shared/">
     <Project Path="src/dotnet/Shared/MemeApp.Common/MemeApp.Common.csproj" />
   </Folder>

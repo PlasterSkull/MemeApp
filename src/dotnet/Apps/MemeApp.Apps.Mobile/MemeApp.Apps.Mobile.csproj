@@ -72,20 +72,6 @@
         <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
         <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Maui" Version="$(MauiVersion)" />
         <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="11.0.1" />
-        <PackageReference Include="ActualLab.Fusion" Version="$(ActualLabVersion)" />
-        <ProjectReference Include="../MemeApp.Demo.Contracts/MemeApp.Demo.Contracts.csproj" />
-        <ProjectReference Include="../MemeApp.Sync.Client/MemeApp.Sync.Client.csproj" />
         <ProjectReference Include="../MemeApp.Apps.UI.Core/MemeApp.Apps.UI.Core.csproj" />
     </ItemGroup>
-    <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
-        <!-- The generic 3.53.3 package supplies the native library; avoid packaging a second Android AAR. -->
-        <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3.android" Version="2.1.14" ExcludeAssets="all" />
-    </ItemGroup>
-    <Target Name="UseDisposableDebugManifest" BeforeTargets="_GetAndroidPackageName"
-            Condition="'$(Configuration)' == 'Debug' and $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
-        <PropertyGroup>
-            <AndroidManifest>Platforms/Android/AndroidManifest.Debug.xml</AndroidManifest>
-        </PropertyGroup>
-    </Target>
-
 </Project>

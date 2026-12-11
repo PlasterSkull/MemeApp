@@ -1,8 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <OutputType>Exe</OutputType>
-  </PropertyGroup>
-  <ItemGroup>
-    <ProjectReference Include="../../../src/dotnet/Experiments/Accounts/MemeApp.AccountMail.Queue/MemeApp.AccountMail.Queue.csproj" />
-  </ItemGroup>
-</Project>

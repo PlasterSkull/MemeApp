@@ -3,6 +3,6 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../../src/dotnet/Experiments/PrivateMetadata/MemeApp.PrivateMetadata.Contracts/MemeApp.PrivateMetadata.Contracts.csproj" />
+    <ProjectReference Include="../MemeApp.PrivateMetadata.Contracts/MemeApp.PrivateMetadata.Contracts.csproj" />
   </ItemGroup>
 </Project>
