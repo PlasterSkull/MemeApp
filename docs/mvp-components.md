@@ -2,7 +2,9 @@
 
 > Historical snapshot: MA-33 removed the local prototype stack described
 > below. Commands and behavior apply to the historical tree, not the current
-> tree; see [the cleanup inventory](project-cleanup-inventory.md).
+> tree; see [the cleanup inventory](project-cleanup-inventory.md). Later
+> NativeHost DevFlow checks are documented separately in [devflow.md](devflow.md);
+> they do not validate this removed prototype.
 
 Это неполные внутренние компоненты, доступные через отдельный **только
 тестовый** экран MAUI и тестовый сервер.
