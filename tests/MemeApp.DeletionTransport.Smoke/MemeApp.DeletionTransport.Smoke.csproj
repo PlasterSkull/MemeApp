@@ -1,9 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <OutputType>Exe</OutputType>
-  </PropertyGroup>
-  <ItemGroup>
-    <ProjectReference Include="../../src/dotnet/Apps/MemeApp.Sync.Client/MemeApp.Sync.Client.csproj" />
-    <ProjectReference Include="../../src/dotnet/Experiments/Library/MemeApp.Library.Server/MemeApp.Library.Server.csproj" />
-  </ItemGroup>
-</Project>

@@ -1,5 +1,9 @@
 # Локальный демонстрационный срез MemeApp
 
+> Historical snapshot: MA-33 removed the demo/local prototype stack described
+> below. Commands and behavior apply to the historical tree, not the current
+> tree; see [the cleanup inventory](project-cleanup-inventory.md).
+
 Это **не готовое приложение** и не основная серверная реализация. Отдельный
 демосервер ASP.NET Core по умолчанию хранит данные только в памяти и слушает `127.0.0.1:35543`;
 клиент Windows MAUI Blazor Hybrid взаимодействует с ним через ActualLab Fusion

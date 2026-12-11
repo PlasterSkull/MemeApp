@@ -1,5 +1,8 @@
 # Private metadata contract checks
 
+The contract project was moved here in MA-33 because no retained application
+project consumes it. These checks do not validate application behavior.
+
 From the repository root, run:
 
 ```powershell

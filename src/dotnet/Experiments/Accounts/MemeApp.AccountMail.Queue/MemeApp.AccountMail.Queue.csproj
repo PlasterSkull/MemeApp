@@ -1,8 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <ItemGroup>
-    <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <ProjectReference Include="../MemeApp.Accounts.Prototype/MemeApp.Accounts.Prototype.csproj" />
-    <PackageReference Include="Microsoft.Data.Sqlite" />
-    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" />
-  </ItemGroup>
-</Project>

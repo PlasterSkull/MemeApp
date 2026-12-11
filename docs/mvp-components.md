@@ -1,5 +1,9 @@
 # Заготовки MVP: аккаунты и офлайн
 
+> Historical snapshot: MA-33 removed the local prototype stack described
+> below. Commands and behavior apply to the historical tree, not the current
+> tree; see [the cleanup inventory](project-cleanup-inventory.md).
+
 Это неполные внутренние компоненты, доступные через отдельный **только
 тестовый** экран MAUI и тестовый сервер.
 Они не создают частную многопользовательскую систему и не заменяют демосервер.

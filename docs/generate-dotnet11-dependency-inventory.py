@@ -4,13 +4,10 @@ import subprocess
 from pathlib import Path
 
 PROJECTS = [
-    "src/dotnet/Apps/MemeApp.Apps.Mobile/MemeApp.Apps.Mobile.csproj",
-    "src/dotnet/Apps/MemeApp.Local.AppHost/MemeApp.Local.AppHost.csproj",
+    "src/dotnet/Apps/MemeApp.Apps.NativeHost/MemeApp.Apps.NativeHost.csproj",
     "src/dotnet/Apps/MemeApp.Apps.SystemHost/MemeApp.Apps.SystemHost.csproj",
     "src/dotnet/Apps/MemeApp.Apps.ServerHost/MemeApp.Apps.ServerHost.csproj",
-    "src/dotnet/Apps/MemeApp.Local.Server/MemeApp.Local.Server.csproj",
-    "tests/MemeApp.Local.Rpc.Smoke/MemeApp.Local.Rpc.Smoke.csproj",
-    "test-impl/users-model/UsersModel.Checks.csproj",
+    "tests/MemeApp.Users.Model/UsersModel.Checks.csproj",
 ]
 
 results = []

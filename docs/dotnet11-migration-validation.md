@@ -1,5 +1,8 @@
 # .NET 11 migration validation
 
+> Historical migration evidence: some projects and commands in this snapshot
+> were removed in MA-33; see [the cleanup inventory](project-cleanup-inventory.md).
+
 Baseline: cleanup merge `05d239e`. Local validation used Windows x64, SDK
 11.0.100 and runtime 11.0.0, with VS-installed Android 37.2.31 and MAUI
 11.0.0 workloads. Runtime servicing is independent of package versions;
