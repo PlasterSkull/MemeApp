@@ -76,8 +76,110 @@ adding any; use device-specific mappings and remove only mappings you created.
 The [Android setup](https://learn.microsoft.com/en-us/dotnet/maui/developer-tools/devflow/setup-android)
 describes reverse mappings for agent traffic, whereas the pinned upstream
 [setup](https://github.com/dotnet/maui-labs/blob/a56049122f2c0adbb3d1867bfccfd0858a66a188/docs/DevFlow/setup-guides/android-setup.md)
-also distinguishes host-to-device forward traffic. Neither direction is
-validated here; do not blindly overwrite existing mappings.
+also distinguishes host-to-device forward traffic. The host-to-emulator
+`adb forward` below was verified against the test agent on port 9223; `adb
+reverse` and broker discovery on Android were not tested. Do not blindly
+overwrite existing mappings.
+
+### Isolated Android and Aspire test
+
+The following reproduces the tested approach on Windows with an installed API
+36 Google Play x86_64 image, `avdmanager`, `emulator`, `adb`, Java and Aspire
+on `PATH`. Use a trusted machine and disposable data. Verify that no other ADB
+devices are connected: the AppHost's Android resource does not select a serial
+in its project configuration. Do not proceed if another device is present or
+if the emulator ports are in use. The AVD and Android user directories must be
+new and separate from any existing device; `avdmanager` may inspect or attempt
+to update SDK metadata, so use an SDK installation you are permitted to use.
+Do not pass `--force` or delete an existing AVD.
+
+```powershell
+# Use a new PowerShell process so environment changes are process-local.
+$adb = "adb"
+$devices = & $adb devices
+if (($devices | Select-Object -Skip 1 | Where-Object { $_ -match '\S' }).Count -ne 0) {
+    throw "Other ADB devices are present; do not run this test."
+}
+if (Get-NetTCPConnection -State Listen -LocalPort 5554,5555 -ErrorAction SilentlyContinue) {
+    throw "Emulator ports are already in use."
+}
+$testDir = Join-Path $env:TEMP ("memeapp-devflow-avd-" + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $testDir | Out-Null
+$env:ANDROID_USER_HOME = Join-Path $testDir "android-home"
+$env:ANDROID_AVD_HOME = Join-Path $testDir "avd"
+New-Item -ItemType Directory -Path $env:ANDROID_USER_HOME,$env:ANDROID_AVD_HOME | Out-Null
+$avdName = "memeapp_ma35_ephemeral"
+"no" | avdmanager create avd --name $avdName --package "system-images;android-36;google_apis_playstore;x86_64" --path (Join-Path $env:ANDROID_AVD_HOME "$avdName.avd")
+if ($LASTEXITCODE -ne 0) { throw "AVD creation failed." }
+$emulator = Start-Process emulator -ArgumentList "@$avdName","-port","5554","-no-window","-no-snapshot","-no-audio","-no-boot-anim" -PassThru
+& $adb -s emulator-5554 wait-for-device
+& $adb -s emulator-5554 emu avd name
+& $adb -s emulator-5554 shell getprop sys.boot_completed
+& $adb -s emulator-5554 shell pm list packages
+& $adb forward --list
+& $adb -s emulator-5554 reverse --list
+```
+
+Proceed only after confirming the AVD name, boot-completed value `1`, the
+absence of `com.companyname.memeapp.apps.mobile`, and no conflicting mappings.
+The test used no broker and no existing app process. The AppHost starts the
+server, so use only a trusted local environment. Its Android and Windows
+resources initially required explicit start; names include generated suffixes.
+Capture Aspire output locally rather than printing it: dashboard URLs and
+diagnostic output can contain tokens. Inspect errors privately and redact them.
+
+```powershell
+$apphost = "src/dotnet/Apps/MemeApp.Apps.SystemHost/MemeApp.Apps.SystemHost.csproj"
+$env:EnableMauiDevFlow = "true"
+$env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $testDir "webview2"
+$out = aspire start --non-interactive --isolated --apphost $apphost --format Json 2>&1 | Out-String
+if ($LASTEXITCODE -ne 0) { throw "Aspire start failed; inspect output privately." }
+$out = aspire describe --apphost $apphost --format Json 2>&1 | Out-String
+if ($LASTEXITCODE -ne 0) { throw "Aspire describe failed; inspect output privately." }
+$resources = ($out | ConvertFrom-Json).resources
+$resources | Select-Object name,state,healthStatus  # no dashboard URLs or environment values
+$android = @($resources | Where-Object name -like "memeapp-native-android-emulator-*")
+$windows = @($resources | Where-Object name -like "memeapp-native-windows-*")
+if ($android.Count -ne 1 -or $windows.Count -ne 1) { throw "Unexpected resources; stop and inspect." }
+foreach ($resource in @($android[0].name, $windows[0].name)) {
+    $out = aspire resource $resource start --non-interactive --apphost $apphost 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0) { throw "Resource start failed; inspect output privately." }
+    $out = aspire wait $resource --timeout 150 --non-interactive --apphost $apphost 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0) { throw "Resource wait failed; inspect output privately." }
+}
+```
+
+Resource health can precede application startup. Verify the app is running and
+its listener is the expected loopback listener before testing. In the test,
+there was no broker, so the Android agent used 9223. Allocate a new local port
+with `tcp:0`; never assume that another device's mapping belongs to this test.
+The CLI commands in the previous section also work with `$port` set to the
+newly allocated host port. Use a protected output location for the screenshot.
+
+```powershell
+& $adb -s emulator-5554 shell pidof com.companyname.memeapp.apps.mobile
+& $adb -s emulator-5554 shell cat /proc/net/tcp | Select-String '0100007F:2407'
+$port = & $adb -s emulator-5554 forward tcp:0 tcp:9223
+if ($LASTEXITCODE -ne 0 -or $port -notmatch '^\d+$') { throw "Forward failed." }
+# Run the agent, tree, screenshot and webview commands above with $port.
+# Remove this test's mapping even if a test fails, but only if it still points
+# at this device and port; inspect it first if ownership is uncertain.
+$mapping = & $adb forward --list | Out-String
+if ($mapping -match "emulator-5554\s+tcp:$port\s+tcp:9223") {
+    & $adb -s emulator-5554 forward --remove "tcp:$port"
+}
+```
+
+After testing, stop only the isolated AppHost started above and the confirmed
+test emulator, not another user's session or device. Capture Aspire stop output
+privately as well, and confirm the emulator name again before stopping it:
+
+```powershell
+$out = aspire stop --non-interactive --apphost $apphost 2>&1 | Out-String
+if ($LASTEXITCODE -ne 0) { throw "Aspire stop failed; inspect output privately." }
+$name = & $adb -s emulator-5554 emu avd name | Out-String
+if ($name -match '^memeapp_ma35_ephemeral') { & $adb -s emulator-5554 emu kill }
+```
 
 The Learn [Blazor CDP example](https://learn.microsoft.com/en-us/dotnet/maui/developer-tools/devflow/blazor-cdp)
 currently omits the actual registration call. In the pinned package the
