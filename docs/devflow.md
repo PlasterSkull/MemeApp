@@ -59,13 +59,13 @@ port; 9223 is just a fallback, not a guaranteed port:
 
 ```powershell
 $maui = Join-Path $toolDir 'maui.exe'
-$port = 9223 # replace with the verified port
+$windowsAgentPort = 9223 # replace with the verified Windows agent port
 $screenshot = Join-Path $env:TEMP ("memeapp-devflow-" + [guid]::NewGuid() + ".png")
-& $maui devflow agent status --agent-host 127.0.0.1 --agent-port $port
-& $maui devflow ui tree --agent-host 127.0.0.1 --agent-port $port
-& $maui devflow ui screenshot --output $screenshot --agent-host 127.0.0.1 --agent-port $port
-& $maui devflow webview status --agent-host 127.0.0.1 --agent-port $port
-& $maui devflow webview Runtime evaluate "1+1" --agent-host 127.0.0.1 --agent-port $port
+& $maui devflow agent status --agent-host 127.0.0.1 --agent-port $windowsAgentPort
+& $maui devflow ui tree --agent-host 127.0.0.1 --agent-port $windowsAgentPort
+& $maui devflow ui screenshot --output $screenshot --agent-host 127.0.0.1 --agent-port $windowsAgentPort
+& $maui devflow webview status --agent-host 127.0.0.1 --agent-port $windowsAgentPort
+& $maui devflow webview Runtime evaluate "1+1" --agent-host 127.0.0.1 --agent-port $windowsAgentPort
 ```
 
 Screenshots can capture private content. Use a new protected path and inspect
@@ -153,20 +153,42 @@ Resource health can precede application startup. Verify the app is running and
 its listener is the expected loopback listener before testing. In the test,
 there was no broker, so the Android agent used 9223. Allocate a new local port
 with `tcp:0`; never assume that another device's mapping belongs to this test.
-The CLI commands in the previous section also work with `$port` set to the
-newly allocated host port. Use a protected output location for the screenshot.
+The following self-contained example uses the dynamically assigned host port
+for every command; do not run the Windows block above in its place. Use a
+protected output location for the screenshot. A follow-up exercised these
+commands with output captured instead of printed and separately injected an
+exception to test the same ownership-checked cleanup; the original validation
+did not test that failure path.
 
 ```powershell
 & $adb -s emulator-5554 shell pidof com.companyname.memeapp.apps.mobile
 & $adb -s emulator-5554 shell cat /proc/net/tcp | Select-String '0100007F:2407'
-$port = & $adb -s emulator-5554 forward tcp:0 tcp:9223
-if ($LASTEXITCODE -ne 0 -or $port -notmatch '^\d+$') { throw "Forward failed." }
-# Run the agent, tree, screenshot and webview commands above with $port.
-# Remove this test's mapping even if a test fails, but only if it still points
-# at this device and port; inspect it first if ownership is uncertain.
-$mapping = & $adb forward --list | Out-String
-if ($mapping -match "emulator-5554\s+tcp:$port\s+tcp:9223") {
-    & $adb -s emulator-5554 forward --remove "tcp:$port"
+$forwardPort = & $adb -s emulator-5554 forward tcp:0 tcp:9223
+if ($LASTEXITCODE -ne 0 -or $forwardPort -notmatch '^\d+$') { throw "Forward failed." }
+try {
+    $maui = Join-Path $toolDir 'maui.exe'
+    $screenshot = Join-Path $testDir ("android-" + [guid]::NewGuid() + ".png")
+    & $maui devflow agent status --agent-host 127.0.0.1 --agent-port $forwardPort
+    if ($LASTEXITCODE -ne 0) { throw "Agent status failed." }
+    & $maui devflow ui tree --agent-host 127.0.0.1 --agent-port $forwardPort
+    if ($LASTEXITCODE -ne 0) { throw "Tree inspection failed." }
+    & $maui devflow ui screenshot --output $screenshot --agent-host 127.0.0.1 --agent-port $forwardPort
+    if ($LASTEXITCODE -ne 0) { throw "Screenshot failed." }
+    & $maui devflow webview status --agent-host 127.0.0.1 --agent-port $forwardPort
+    if ($LASTEXITCODE -ne 0) { throw "WebView status failed." }
+    & $maui devflow webview Runtime evaluate "1+1" --agent-host 127.0.0.1 --agent-port $forwardPort
+    if ($LASTEXITCODE -ne 0) { throw "CDP evaluation failed." }
+}
+finally {
+    # Do not remove a mapping whose device or destination has changed.
+    $mapping = & $adb forward --list | Out-String
+    if ($LASTEXITCODE -eq 0 -and $mapping -match "emulator-5554\s+tcp:$forwardPort\s+tcp:9223") {
+        & $adb -s emulator-5554 forward --remove "tcp:$forwardPort"
+        if ($LASTEXITCODE -ne 0) { Write-Warning "Could not remove the test forward." }
+    }
+    else {
+        Write-Warning "Test forward not found or ownership changed; inspect it manually."
+    }
 }
 ```
 
