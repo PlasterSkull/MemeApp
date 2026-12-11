@@ -98,18 +98,28 @@ do not enable an additional port just to follow the platform setup page.
   Matching CLI `agent status` and `ui tree` returned success; app screenshot
   created a nonempty PNG; `webview status` reported CDP ready and
   `Runtime evaluate "1+1"` returned `2`. Only the test process was stopped.
-- Android: Debug build passed, but ADB reported no devices; deployment, agent,
-  tree, screenshot and CDP were **not** tested. Other platforms were not tested.
+- Android: initially ADB reported no devices. A follow-up used a newly created
+  isolated API 36 Google Play x86_64 AVD with its AVD and Android user directories
+  in a unique temporary directory and verified the app package was absent before
+  deployment. With the actual Debug NativeHost launched through Aspire, the
+  agent listened on the emulator's loopback port 9223; a newly allocated ADB
+  host forward reached it. Matching CLI agent status, UI tree, screenshot, CDP
+  status and `Runtime evaluate "1+1"` succeeded; the screenshot was a nonempty
+  PNG. Only the test's own forward was removed and its emulator was stopped.
+  Other platforms were not tested.
 - Release Windows and Android built successfully even with opt-in set. Each
   restore's `project.assets.json` contained no `Microsoft.Maui.DevFlow` library;
   no DevFlow/Chobitsu-named files appeared in the respective Release output,
   and Android APK/AAB entry names contained none. This is build/package evidence,
   not a runtime network audit or proof about arbitrary externally supplied flags.
-- The previous Aspire report verified a separate earlier NativeHost launch on
-  Windows and Android, not DevFlow or native-backend communication. This
-  change's DevFlow-enabled Aspire launch was not tested: the current AppHost
-  also starts an Android emulator and could overwrite an existing app/device
-  state. No emulator or existing app was modified for this check.
+- A follow-up started this workspace's AppHost with `aspire start --isolated`,
+  `EnableMauiDevFlow=true`, and the temporary Android directories. Its Android
+  and Windows resources were started individually; each reported Healthy, and
+  actual DevFlow CDP evaluation returned `2` on both. Resource health alone
+  does not establish app functionality. The Android package was installed only
+  in the new test AVD, not into the user's existing AVD; the isolated AppHost
+  and test emulator were stopped. Native-backend communication was not tested.
+  The earlier Aspire report is separate evidence, not proof of this test.
 
 Release build commands used (the assets file is overwritten by each restore,
 so inspect it immediately after each command):
