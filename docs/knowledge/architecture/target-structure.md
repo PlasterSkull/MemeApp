@@ -74,6 +74,18 @@ tests/
 
 ## Fusion: предлагаемая схема, не реализация
 
+**Текущее состояние исходников на базе `f70955dd`:** в
+[`IMemeBackendService`](../../../src/dotnet/Domains/Memes/MemeApp.Memes.Contracts/Memes/Services/IMemeBackendService.cs)
+уже используются `IComputeService`, compute-запросы и обработчики команд;
+[`MemeModule`](../../../src/dotnet/Domains/Memes/MemeApp.Memes.Core/Memes/MemeModule.cs)
+регистрирует его реализацию через `AddServer`. Аналогично
+[`IMemeUserBackendService`](../../../src/dotnet/Domains/Users/MemeApp.Users.Contracts/MemeUsers/Services/IMemeUserBackendService.cs)
+и [`MemeUserModule`](../../../src/dotnet/Domains/Users/MemeApp.Users.Core/MemeUsers/MemeUserModule.cs).
+Это свидетельство использования Fusion в серверных контрактах и DI, а не
+подтверждение доступности этих backend-интерфейсов клиентам, авторизации или
+работоспособности полного сценария. Предлагаемые ниже публичные границы ещё
+предстоит определить и проверить.
+
 ```text
 WASM host / MAUI host                 ServerHost
 общий UI -> клиентские контракты  ->  публичные сервисы Memes / Users
@@ -117,7 +129,7 @@ Aspire компонирует те же проекты `src/` и зависим�
 ## Источники
 
 - [Fusion: официальная документация](https://fusion.actuallab.net/), [RPC](https://fusion.actuallab.net/PartR), [аутентификация](https://fusion.actuallab.net/PartAA), [инвалидация](https://fusion.actuallab.net/PartO-IM), [persistent cache](https://fusion.actuallab.net/PartAC-PC).
-- [Fusion Samples: CounterService](https://github.com/ActualLab/Fusion.Samples/blob/master/src/HelloBlazorServer/Services/CounterService.cs) и [UI](https://github.com/ActualLab/Fusion.Samples/blob/master/src/HelloBlazorServer/Pages/Counter.razor).
+- [Fusion Samples: CounterService](https://github.com/ActualLab/Fusion.Samples/blob/master/src/HelloBlazorServer/Services/CounterService.cs) и [UI](https://github.com/ActualLab/Fusion.Samples/blob/master/src/HelloBlazorServer/Components/Pages/Counter.razor).
 - [Aspire MAUI (preview)](https://aspire.dev/integrations/dotnet/maui/), [MAUI Hybrid](https://learn.microsoft.com/en-us/aspnet/core/blazor/hybrid/), [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252), [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700).
 
 Исследования ограничены указанными снимками и методами; сборка, runtime и end-to-end авторизация ими не подтверждены.
