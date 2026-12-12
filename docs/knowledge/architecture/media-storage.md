@@ -23,8 +23,10 @@ Endpoint=https://objects.example.invalid;AccessKey=<access-key>;SecretKey=<secre
 ```
 
 Replace the old `MediaStorage:Endpoint`, `AccessKey` and `SecretKey` settings
-with that connection string. `MediaStorage:Bucket` defaults to `memes` and
-`MediaStorage:SigningRegion` to `us-east-1`. The origin must have no path prefix,
+with that connection string. Move any custom bucket/region from `MediaStorage` to
+`MediaStorageSettings:Bucket` (default `memes`) and `MediaStorageSettings:SigningRegion`
+(default `us-east-1`). `MediaStorageModule` binds these options in the infrastructure
+assembly; the connection string remains Toolkit-owned. The origin must have no path prefix,
 query, fragment or embedded credentials. HTTPS is required outside Development.
 The configured scheme selects Toolkit `UseSsl` and the presigner protocol.
 Configure DNS and any reverse proxy to preserve the **same origin** used for
@@ -65,6 +67,6 @@ account-wide permissions and still does not establish access to a specific bucke
 For production, provision/verify the bucket separately under operator control.
 
 Offline regression check (no host or network storage started):
-`dotnet run --project tests/MemeApp.MediaStorage --no-launch-profile`.
+`dotnet run --project test-impl/media-storage --no-launch-profile`.
 For API details see the [Aspire hosting](https://aspire.dev/integrations/databases/seaweedfs/seaweedfs-host/)
 and [client](https://aspire.dev/integrations/databases/seaweedfs/seaweedfs-connect/) references.

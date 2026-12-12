@@ -10,6 +10,10 @@ Keep signing local and preserve the existing public contract. Do not introduce s
 
 ## Decisions
 
+- Register storage in `MediaStorageModule : ConfigurationModule`. Bind `MediaStorageSettings`
+  from its namesake section; the Toolkit consumes the separate secret connection string.
+  Keep the offline signing fixture under `test-impl/media-storage`, not the test suite.
+
 - Use `AddSeaweedFS("seaweedfs").WithS3().WithDataVolume()` for local development. `WithS3` also starts Filer. Reference the resource from ServerHost, not native clients. Do not expose the Master, Volume or Filer publicly.
 - Use `AddSeaweedFSS3Client("seaweedfs")` on the host builder. The Toolkit registers a keyed singleton and, for this name, its unkeyed alias. Inject that client rather than registering another SDK factory. Prefer the SDK v4 dependency over maintaining v3 compatibility.
 - Use `ConnectionStrings:seaweedfs` for external endpoint and signing credentials from secret configuration. Require TLS for external production use, path-style access, and a hostname reachable by the server and intended clients. Never rewrite a signed URL. Configure client and presigner protocol consistently for local HTTP.

@@ -1,5 +1,7 @@
 using System.Net;
 using System.Security.Cryptography;
+using ActualLab.Fusion;
+using MemeApp.Common.HostModule;
 using MemeApp.Apps.ServerHost;
 using MemeApp.Infrastructure.MediaStorage;
 using MemeApp.Apps.UI.Core.App;
@@ -11,7 +13,12 @@ using Microsoft.AspNetCore.Components.Web;
 var builder = WebApplication.CreateBuilder(args);
 bool synthetic = builder.Configuration["SyntheticRegistration:Enabled"] == "true";
 if (!synthetic && builder.Configuration.GetConnectionString("seaweedfs") is not null)
-    builder.AddMediaStorage();
+{
+    // The full server/domain graph is not active in this host yet.
+    var modules = ModulesKeeper.Create<MediaStorageModule>(
+        builder, builder.Services, builder.Configuration, builder.Environment, builder.Services.AddFusion());
+    modules.ApplyServicesConfiguration();
+}
 if (synthetic)
 {
     if (!builder.Environment.IsDevelopment()

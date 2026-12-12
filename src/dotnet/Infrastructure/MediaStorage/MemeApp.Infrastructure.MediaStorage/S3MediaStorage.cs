@@ -1,14 +1,17 @@
+using Microsoft.Extensions.Options;
+
 namespace MemeApp.Infrastructure.MediaStorage;
 
-internal sealed class S3MediaStorage(IAmazonS3 _s3, string bucket) : IMediaStorage
+internal sealed class S3MediaStorage([FromKeyedServices("seaweedfs")] IAmazonS3 _s3, IOptions<MediaStorageSettings> settings) : IMediaStorage
 {
+    private readonly string _bucket = settings.Value.Bucket;
     private const int UploadUrlExpiryMinutes = 15;
 
     public Uri GetDownloadUrl(StorageKey key, TimeSpan expiry)
     {
         var request = new GetPreSignedUrlRequest
         {
-            BucketName = bucket,
+            BucketName = _bucket,
             Protocol = _s3.Config.UseHttp ? Protocol.HTTP : Protocol.HTTPS,
             Key = key.Value,
             Verb = HttpVerb.GET,
@@ -22,7 +25,7 @@ internal sealed class S3MediaStorage(IAmazonS3 _s3, string bucket) : IMediaStora
         cancellationToken.ThrowIfCancellationRequested();
         var request = new GetPreSignedUrlRequest
         {
-            BucketName = bucket,
+            BucketName = _bucket,
             Protocol = _s3.Config.UseHttp ? Protocol.HTTP : Protocol.HTTPS,
             Key = key.Value,
             Verb = HttpVerb.PUT,

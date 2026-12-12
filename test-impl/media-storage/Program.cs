@@ -1,4 +1,6 @@
+using ActualLab.Fusion;
 using Amazon.S3;
+using MemeApp.Common.HostModule;
 using MemeApp.Infrastructure.MediaStorage;
 using MemeApp.Infrastructure.MediaStorage.Contracts;
 using Microsoft.AspNetCore.WebUtilities;
@@ -16,9 +18,10 @@ foreach (string origin in new[] { "https://objects.invalid:9443", "http://object
     builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
     {
         ["ConnectionStrings:seaweedfs"] = $"Endpoint={origin};AccessKey=fixture;SecretKey=fixture-only",
-        ["MediaStorage:Bucket"] = "checks"
+        ["MediaStorageSettings:Bucket"] = "checks",
+        ["MediaStorageSettings:SigningRegion"] = "eu-west-1"
     });
-    builder.AddMediaStorage();
+    ConfigureModules(builder);
     using var services = builder.Services.BuildServiceProvider();
     Require(ReferenceEquals(services.GetRequiredKeyedService<IAmazonS3>("seaweedfs"), services.GetRequiredService<IAmazonS3>()), "duplicate client");
     var storage = services.GetRequiredService<IMediaStorage>();
@@ -32,6 +35,7 @@ foreach (string origin in new[] { "https://objects.invalid:9443", "http://object
         var query = QueryHelpers.ParseQuery(url.Query);
         Require(int.TryParse(query["X-Amz-Expires"], out int expiry) && Math.Abs(expiry - seconds) <= 1, "incorrect expiry");
         Require(query.ContainsKey("X-Amz-Signature"), "missing signature");
+        Require(query["X-Amz-Credential"].ToString().Contains("/eu-west-1/s3/"), "signing region not bound");
         Require(query["X-Amz-SignedHeaders"].ToString().Split(';').Contains("content-type") == (url == upload), "content type signing");
     }
 }
@@ -47,7 +51,7 @@ foreach (string connection in new[]
     builder.Configuration["ConnectionStrings:seaweedfs"] = connection;
     try
     {
-        builder.AddMediaStorage();
+        ConfigureModules(builder);
     }
     catch (InvalidOperationException)
     {
@@ -55,6 +59,11 @@ foreach (string connection in new[]
     }
     throw new InvalidOperationException("unsafe production configuration accepted");
 }
+
+static void ConfigureModules(IHostApplicationBuilder builder) =>
+    ModulesKeeper.Create<MediaStorageModule>(
+        builder, builder.Services, builder.Configuration, builder.Environment, builder.Services.AddFusion())
+        .ApplyServicesConfiguration();
 
 static void Require(bool condition, string message)
 {
