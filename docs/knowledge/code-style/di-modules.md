@@ -49,6 +49,16 @@ public override Task ExecutePostActionsAsync(IServiceProvider serviceProvider, C
 
 ## Rules
 
+- Put application-owned service registration in a `ConfigurationModule`, not a static
+  `*Registration` class or `AddMyFeature` extension. Compose modules with
+  `[DependsOn<TModule>]` and `ModulesKeeper`. If a vendor integration requires
+  `IHostApplicationBuilder`, call its extension on `context.HostBuilder` inside
+  the module; this does not require a separate registration class.
+- Define a dedicated settings class in the assembly that owns the feature.
+  Bind it in the module with `services.Configure<SomeClassSettings>(configuration.GetSection(nameof(SomeClassSettings)))`;
+  inject `IOptions<SomeClassSettings>` into consumers and validate required values.
+  Do not duplicate vendor connection strings or credentials in feature settings.
+
 - No `new` on services — always registered and resolved via DI
 - Prefer `AddSingleton` for stateless services, `AddScoped` for per-request state
 - Fusion services registered via `fusion.AddService<TInterface, TImpl>()`

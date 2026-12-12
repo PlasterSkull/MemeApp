@@ -1,14 +1,18 @@
+using Microsoft.Extensions.Options;
+
 namespace MemeApp.Infrastructure.MediaStorage;
 
-internal sealed class MinioMediaStorage(IAmazonS3 _s3, MinioSettings _settings) : IMediaStorage
+internal sealed class S3MediaStorage(IAmazonS3 _s3, IOptions<MediaStorageSettings> settings) : IMediaStorage
 {
+    private readonly string _bucket = settings.Value.Bucket;
     private const int UploadUrlExpiryMinutes = 15;
 
     public Uri GetDownloadUrl(StorageKey key, TimeSpan expiry)
     {
         var request = new GetPreSignedUrlRequest
         {
-            BucketName = _settings.Bucket,
+            BucketName = _bucket,
+            Protocol = _s3.Config.UseHttp ? Protocol.HTTP : Protocol.HTTPS,
             Key = key.Value,
             Verb = HttpVerb.GET,
             Expires = DateTime.UtcNow.Add(expiry),
@@ -18,10 +22,11 @@ internal sealed class MinioMediaStorage(IAmazonS3 _s3, MinioSettings _settings) 
 
     public Task<Uri> GetUploadUrlAsync(StorageKey key, string contentType, CancellationToken cancellationToken)
     {
-        // GetPreSignedURL is a local HMAC computation — no network call, cancellationToken is not applicable.
+        cancellationToken.ThrowIfCancellationRequested();
         var request = new GetPreSignedUrlRequest
         {
-            BucketName = _settings.Bucket,
+            BucketName = _bucket,
+            Protocol = _s3.Config.UseHttp ? Protocol.HTTP : Protocol.HTTPS,
             Key = key.Value,
             Verb = HttpVerb.PUT,
             ContentType = contentType,

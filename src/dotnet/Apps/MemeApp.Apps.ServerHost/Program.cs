@@ -7,13 +7,10 @@ builder.Services
     .AddRazorComponents()
     .AddInteractiveServerComponents();
 
-// Only mail and cache are enabled here, not the full server module graph.
-var modules = ModulesKeeper.Create<ServerInfrastructureModule>(
-    builder,
-    builder.Services,
-    builder.Configuration,
-    builder.Environment,
-    builder.Services.AddFusion());
+// Compose infrastructure only; account commands are not exposed by this host.
+var modules = builder.Configuration.GetConnectionString("seaweedfs") is null
+    ? CreateModules<ServerInfrastructureModule>()
+    : CreateModules<ServerStorageInfrastructureModule>();
 await modules
     .ExecutePreActionsAsync()
     .ConfigureAwait(false);
@@ -38,3 +35,11 @@ app
     .AddAdditionalAssemblies(typeof(MemeApp.Apps.UI.Core.App.AppModule).Assembly);
 
 app.Run();
+
+ModulesKeeper CreateModules<TRoot>() where TRoot : ConfigurationModule =>
+    ModulesKeeper.Create<TRoot>(
+        builder,
+        builder.Services,
+        builder.Configuration,
+        builder.Environment,
+        builder.Services.AddFusion());
