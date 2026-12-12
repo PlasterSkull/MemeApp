@@ -17,15 +17,8 @@ public sealed class MediaStorageModule : ConfigurationModule
 
         context.HostBuilder.AddSeaweedFSS3Client(connectionName, settings =>
         {
-            var endpoint = settings.Endpoint;
-            if (endpoint is null || endpoint.AbsolutePath != "/" || endpoint.UserInfo.Length != 0
-                || endpoint.Query.Length != 0 || endpoint.Fragment.Length != 0
-                || !(endpoint.Scheme == "https" || (endpoint.Scheme == "http" && context.HostEnvironment.IsDevelopment()))
-                || (endpoint.Scheme == "https" && endpoint.Port == 80)
-                || (endpoint.Scheme == "http" && endpoint.Port == 443))
-                throw new InvalidOperationException("Configure a client-reachable S3 origin (HTTPS outside Development).");
-            if (string.IsNullOrWhiteSpace(settings.AccessKey) || string.IsNullOrWhiteSpace(settings.SecretKey))
-                throw new InvalidOperationException("S3 signing requires both access and secret keys.");
+            var endpoint = ValidateEndpoint(settings.Endpoint, context.HostEnvironment);
+            ValidateSigningCredentials(settings.AccessKey, settings.SecretKey);
             settings.UseSsl = endpoint.Scheme == "https";
             settings.ForcePathStyle = true;
             settings.DisableHealthChecks = true; // ListBuckets requires unnecessary account-wide permissions.
@@ -34,5 +27,23 @@ public sealed class MediaStorageModule : ConfigurationModule
             settings.ConfigureS3Config = config => config.AuthenticationRegion = clientOptions.SigningRegion;
         });
         context.Services.AddSingleton<IMediaStorage, S3MediaStorage>();
+    }
+
+    private static Uri ValidateEndpoint(Uri? endpoint, IHostEnvironment environment)
+    {
+        if (endpoint is { IsAbsoluteUri: true, AbsolutePath: "/", UserInfo: "", Query: "", Fragment: "" })
+        {
+            if (endpoint.Scheme == Uri.UriSchemeHttps && endpoint.Port != 80)
+                return endpoint;
+            if (endpoint.Scheme == Uri.UriSchemeHttp && endpoint.Port != 443 && environment.IsDevelopment())
+                return endpoint;
+        }
+        throw new InvalidOperationException("Configure a client-reachable S3 origin (HTTPS outside Development).");
+    }
+
+    private static void ValidateSigningCredentials(string? accessKey, string? secretKey)
+    {
+        if (string.IsNullOrWhiteSpace(accessKey) || string.IsNullOrWhiteSpace(secretKey))
+            throw new InvalidOperationException("S3 signing requires both access and secret keys.");
     }
 }

@@ -2,7 +2,7 @@ using Microsoft.Extensions.Options;
 
 namespace MemeApp.Infrastructure.MediaStorage;
 
-internal sealed class S3MediaStorage([FromKeyedServices("seaweedfs")] IAmazonS3 _s3, IOptions<MediaStorageSettings> settings) : IMediaStorage
+internal sealed class S3MediaStorage(IAmazonS3 _s3, IOptions<MediaStorageSettings> settings) : IMediaStorage
 {
     private readonly string _bucket = settings.Value.Bucket;
     private const int UploadUrlExpiryMinutes = 15;
