@@ -21,7 +21,7 @@ src/dotnet/
   Infrastructure/
     MediaStorage/
       MemeApp.Infrastructure.MediaStorage.Contracts/ ← IMediaStorage, StorageKey
-      MemeApp.Infrastructure.MediaStorage/           ← MinIO implementation
+      MemeApp.Infrastructure.MediaStorage/           ← S3 signing adapter
   Shared/
     MemeApp.Common/                ← AppModule system, utilities
   Experiments/
@@ -85,4 +85,4 @@ the `.Maui` project name suffix triggers the conditional exclusion already in pl
 | **FluentValidation** | Input validation |
 | **StronglyTypedId** | Compile-time safe entity IDs for domain models |
 | **EF Core** | Data access (Infrastructure layer) |
-| **AWSSDK.S3** | S3-compatible object storage — used with self-hosted MinIO |
+| **AWSSDK.S3 v4** | S3-compatible signing for local SeaweedFS or an external endpoint |

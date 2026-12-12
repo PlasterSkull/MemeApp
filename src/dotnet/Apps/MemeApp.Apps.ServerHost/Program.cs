@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Cryptography;
 using MemeApp.Apps.ServerHost;
+using MemeApp.Infrastructure.MediaStorage;
 using MemeApp.Apps.UI.Core.App;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.DataProtection;
@@ -9,6 +10,8 @@ using Microsoft.AspNetCore.Components.Web;
 
 var builder = WebApplication.CreateBuilder(args);
 bool synthetic = builder.Configuration["SyntheticRegistration:Enabled"] == "true";
+if (!synthetic && builder.Configuration.GetConnectionString("seaweedfs") is not null)
+    builder.AddMediaStorage();
 if (synthetic)
 {
     if (!builder.Environment.IsDevelopment()

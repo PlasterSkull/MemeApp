@@ -1,79 +1,70 @@
-# Media Storage
+# Media storage
 
-Object storage for meme files (Photo, Video, Gif). Self-hosted MinIO on VPS, accessed via S3-compatible presigned URLs.
+`MemeApp.Infrastructure.MediaStorage.Contracts` owns `IMediaStorage` and `StorageKey`.
+`S3MediaStorage` generates path-style SigV4 URLs locally: GET uses the caller's expiry;
+PUT expires after 15 minutes and requires the signed `Content-Type`. No API route or
+data-transfer workflow is part of this infrastructure. Treat URLs as bearer secrets.
 
-## Projects
+## Connection and signing endpoint
 
-| Project | Role |
-|---------|------|
-| `MemeApp.Infrastructure.MediaStorage.Contracts` | Public surface: `IMediaStorage`, `StorageKey` |
-| `MemeApp.Infrastructure.MediaStorage` | MinIO implementation: `MinioMediaStorage`, `MediaStorageModule` |
+In a Development Aspire run, SystemHost references `seaweedfs` from ServerHost.
+`WithS3()` also enables Filer; `WithDataVolume()` retains `/data` between runs.
+The Toolkit supplies development credential parameters (generated secret) and a
+connection string with `Endpoint`, `AccessKey`, `SecretKey` and `FilerEndpoint`.
+No Filer client is registered. Keep Master, Volume and Filer on trusted local
+networks; S3 credentials do not protect the native APIs. Do not expose them
+through public ingress or a tunnel.
 
-Contracts are internal to the infrastructure layer — consumer domains reference `IMediaStorage` only.
+Outside local development, provide an **existing bucket** and set
+`ConnectionStrings__seaweedfs` via a server-side secret provider. Format only:
 
-## Key Types
-
-### `StorageKey`
-
-Domain-agnostic strongly-typed wrapper over a string path. Callers construct it themselves:
-
-```csharp
-new StorageKey($"memes/{meme.Id.Value}.jpg")
+```text
+Endpoint=https://objects.example.invalid;AccessKey=<access-key>;SecretKey=<secret-key>
 ```
 
-### `IMediaStorage`
+Replace the old `MediaStorage:Endpoint`, `AccessKey` and `SecretKey` settings
+with that connection string. `MediaStorage:Bucket` defaults to `memes` and
+`MediaStorage:SigningRegion` to `us-east-1`. The origin must have no path prefix,
+query, fragment or embedded credentials. HTTPS is required outside Development.
+The configured scheme selects Toolkit `UseSsl` and the presigner protocol.
+Configure DNS and any reverse proxy to preserve the **same origin** used for
+signing, including the port. Never substitute the hostname in an issued URL.
+An emulator or remote device may not reach workstation loopback; configure a
+reachable S3 origin before signing for such clients.
 
-```csharp
-public interface IMediaStorage
-{
-    Uri GetDownloadUrl(StorageKey key, TimeSpan expiry);
-    Task<Uri> GetUploadUrlAsync(StorageKey key, string contentType, CancellationToken cancellationToken);
-}
-```
+Normal standalone ServerHost without this connection and synthetic registration
+mode do not register storage. With the connection configured, the host uses
+Toolkit `AddSeaweedFSS3Client("seaweedfs")` and injects its keyed singleton;
+its default unkeyed alias is the same instance. Supply credentials scoped to
+the operations/keys required, not bucket or account administration. ServerHost
+does not create buckets, modify policies, migrate files or change credentials.
 
-`GetDownloadUrl` is synchronous — presigned URL generation is local HMAC, no network call.
+## Development bucket preparation (separate operator step)
 
-## Access Pattern: Presigned URLs
+Do not run this as part of application startup, publish, or production. Obtain
+approval for the **specific local resource and bucket** first. No command in
+this procedure should delete or replace data.
 
-Clients never hold MinIO credentials. The API issues short-lived signed URLs.
+1. Verify the selected Aspire development instance, its allocated **S3** URL
+   (not Master/Filer), the configured bucket and development identity. Use
+   only that endpoint/identity for every subsequent request.
+2. Wait for Master capacity (`WaitFor`), then issue signed `HeadBucket` against
+   the bucket. Retry transient network/5xx failures on a bounded schedule
+   (e.g. 10 attempts two seconds apart); timeout means not ready, not missing.
+3. If HEAD succeeds, finish. Stop on access denial, redirects, signature errors
+   or an ambiguous response. Only an authoritative missing-bucket response
+   from the verified gateway warrants `CreateBucket` for this exact name.
+4. Require a successful final `HeadBucket`, including after a concurrent
+   create reporting that the bucket is already owned by this identity.
+   Propagate other errors; never empty an existing bucket, change ACLs or
+   recreate volumes to make a probe pass.
 
-**Upload:**
-```
-Client → POST /upload-url       → API returns presigned PUT URL
-Client → PUT <url> + bytes      → MinIO directly (API not involved in transfer)
-Client → POST /memes { id, ... } → API persists entity to DB
-```
+Master health checks topology capacity; they do not prove S3 or bucket readiness.
+The Toolkit client's default `ListBuckets` probe is disabled: it requires
+account-wide permissions and still does not establish access to a specific bucket.
+For production, provision/verify the bucket separately under operator control.
 
-**Download (e.g., listing memes):**
-```
-Client → GET /memes?page=1
-         → query DB (50 items)
-         → map each to DTO, generating presigned GET URL per item (local, ~0ms)
-         → return MemeDto[] with FileUrl included
-Client → GET <FileUrl>          → MinIO verifies HMAC, serves file
-```
-
-GET URLs expire after 4 hours. PUT URLs expire after 15 minutes.
-
-## Configuration
-
-`appsettings.json` section (never commit secrets):
-
-```json
-{
-  "MediaStorage": {
-    "Endpoint": "https://minio.yourvps.com",
-    "AccessKey": "...",
-    "SecretKey": "...",
-    "Bucket": "memes"
-  }
-}
-```
-
-`MinioSettings` uses `required` properties — startup fails immediately if any field is missing.
-
-## DI Registration
-
-`MediaStorageModule` registers `IAmazonS3` (via factory lambda for proper disposal) and `IMediaStorage → MinioMediaStorage`. Wire it into the app's module graph via `[DependsOn<MediaStorageModule>]`.
-
-`ForcePathStyle = true` is required for MinIO — it uses `endpoint/bucket/key` paths, not virtual-hosted style.
+Offline regression check (no host or network storage started):
+`dotnet run --project tests/MemeApp.MediaStorage --no-launch-profile`.
+For API details see the [Aspire hosting](https://aspire.dev/integrations/databases/seaweedfs/seaweedfs-host/)
+and [client](https://aspire.dev/integrations/databases/seaweedfs/seaweedfs-connect/) references.
