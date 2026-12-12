@@ -38,4 +38,6 @@ if (OperatingSystem.IsWindows())
 }
 nativeHost.AddAndroidEmulator();
 
-builder.Build().Run();
+builder
+    .Build()
+    .Run();

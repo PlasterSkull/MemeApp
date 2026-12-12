@@ -30,7 +30,9 @@ internal class DbMeme
         Title,
         Description,
         ContentType,
-        Tags.Select(t => new TagId(t.TagId)).ToImmutableList(),
+        Tags
+            .Select(t => new TagId(t.TagId))
+            .ToImmutableList(),
         IsDraft,
         CreatedAt);
 }

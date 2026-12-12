@@ -11,3 +11,22 @@
 | [blazor-ui.md](blazor-ui.md) | Blazor components, MudBlazor, Fusion integration |
 | [strongly-typed-id.md](strongly-typed-id.md) | StronglyTypedId — declaration, IsNone, where to use |
 | [testing.md](testing.md) | Test structure, naming, what to test |
+
+## Checking changes
+
+The root `.editorconfig` provides built-in editor and .NET formatting preferences,
+but does not express every project convention. For example, method-chain and
+argument wrapping still require human review against `formatting.md`.
+
+For a focused, non-mutating whitespace check, substitute the affected project
+and paths (paths are relative to the working directory):
+
+```powershell
+dotnet format whitespace path/to/project.csproj --no-restore --verify-no-changes --include path/to/changed.cs
+```
+
+The project must be loadable in the local SDK environment; restore dependencies
+first if needed and permitted. A successful scoped check is not evidence that
+the whole repository or every style rule passes. Review the output and diff;
+do not apply solution-wide formatting or make this a blocking CI gate without
+first validating its scope and existing baseline.

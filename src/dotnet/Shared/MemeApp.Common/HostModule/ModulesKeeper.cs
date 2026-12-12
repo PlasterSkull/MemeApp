@@ -52,7 +52,9 @@ public sealed class ModulesKeeper
     {
         foreach (var module in _modules)
         {
-            await module.ExecutePreActionsAsync(_context, cancellationToken).ConfigureAwait(false);
+            await module
+                .ExecutePreActionsAsync(_context, cancellationToken)
+                .ConfigureAwait(false);
         }
     }
 
@@ -62,7 +64,9 @@ public sealed class ModulesKeeper
     {
         foreach (var module in _modules)
         {
-            await module.ExecutePostActionsAsync(serviceProvider, cancellationToken).ConfigureAwait(false);
+            await module
+                .ExecutePostActionsAsync(serviceProvider, cancellationToken)
+                .ConfigureAwait(false);
         }
     }
 
