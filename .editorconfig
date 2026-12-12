@@ -63,13 +63,13 @@ csharp_preserve_single_line_statements = true
 
 #Style - Code block preferences
 
-#prefer no curly braces if allowed
-csharp_prefer_braces = false:suggestion
+#prefer braces for control statements
+csharp_prefer_braces = true:suggestion
 
 #Style - expression bodied member options
 
-#prefer block bodies for accessors
-csharp_style_expression_bodied_accessors = false:suggestion
+#prefer expression bodies for single-line accessors
+csharp_style_expression_bodied_accessors = when_on_single_line:suggestion
 #prefer block bodies for constructors
 csharp_style_expression_bodied_constructors = false:suggestion
 #prefer expression-bodied members for methods
@@ -93,8 +93,8 @@ dotnet_style_object_initializer = true:suggestion
 
 #prefer var over explicit type in all cases, unless overridden by another code style rule
 csharp_style_var_elsewhere = true:suggestion
-#prefer explicit type over var to declare variables with built-in system types such as int
-csharp_style_var_for_built_in_types = false:suggestion
+#prefer var for inferred locals, including built-in types
+csharp_style_var_for_built_in_types = true:suggestion
 #prefer var when the type is already mentioned on the right-hand side of a declaration expression
 csharp_style_var_when_type_is_apparent = true:suggestion
 
@@ -125,7 +125,8 @@ dotnet_style_qualification_for_event = false:suggestion
 #prefer fields not to be prefaced with this. or Me. in Visual Basic
 dotnet_style_qualification_for_field = false:suggestion
 #prefer methods not to be prefaced with this. or Me. in Visual Basic
-dotnet_style_qualification_for_method = false:suggestion
+# Method chains sometimes require this; the analyzer cannot distinguish them from standalone calls.
+dotnet_style_qualification_for_method = false:none
 #prefer properties not to be prefaced with this. or Me. in Visual Basic
 dotnet_style_qualification_for_property = false:suggestion
 csharp_using_directive_placement = outside_namespace:silent
@@ -165,7 +166,7 @@ csharp_style_prefer_not_pattern = true:suggestion
 # IDE0036: Order modifiers
 dotnet_diagnostic.IDE0036.severity = none
 dotnet_diagnostic.BL0007.severity = silent
-csharp_style_prefer_primary_constructors = false:suggestion
+csharp_style_prefer_primary_constructors = true:suggestion
 csharp_style_prefer_readonly_struct_member = true:suggestion
 csharp_style_allow_blank_line_after_token_in_conditional_expression_experimental = true:silent
 csharp_style_allow_blank_line_after_token_in_arrow_expression_clause_experimental = true:silent
@@ -222,7 +223,7 @@ dotnet_naming_style.pascal_case.capitalization = pascal_case
 dotnet_style_coalesce_expression = true:suggestion
 dotnet_style_null_propagation = true:suggestion
 dotnet_style_prefer_is_null_check_over_reference_equality_method = true:suggestion
-dotnet_style_operator_placement_when_wrapping = beginning_of_line
+dotnet_style_operator_placement_when_wrapping = end_of_line
 tab_width = 4
 indent_size = 4
 end_of_line = crlf
@@ -248,7 +249,7 @@ dotnet_style_allow_statement_immediately_after_block_experimental = true:silent
 dotnet_style_allow_multiple_blank_lines_experimental = true:silent
 dotnet_style_require_accessibility_modifiers = for_non_interface_members:silent
 dotnet_style_qualification_for_event = false:suggestion
-dotnet_style_qualification_for_method = false:suggestion
+dotnet_style_qualification_for_method = false:none
 dotnet_style_qualification_for_property = false:suggestion
 dotnet_style_qualification_for_field = false:suggestion
 

@@ -34,8 +34,8 @@ signing, including the port. Never substitute the hostname in an issued URL.
 An emulator or remote device may not reach workstation loopback; configure a
 reachable S3 origin before signing for such clients.
 
-Normal standalone ServerHost without this connection and synthetic registration
-mode do not register storage. With the connection configured, the host uses
+Standalone ServerHost without this connection does not register storage.
+With the connection configured, the host uses
 Toolkit `AddSeaweedFSS3Client("seaweedfs")`. For this default connection name,
 the adapter can inject `IAmazonS3` directly: it resolves to the same singleton. Supply credentials scoped to
 the operations/keys required, not bucket or account administration. ServerHost

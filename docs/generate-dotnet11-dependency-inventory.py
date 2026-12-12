@@ -7,7 +7,6 @@ PROJECTS = [
     "src/dotnet/Apps/MemeApp.Apps.NativeHost/MemeApp.Apps.NativeHost.csproj",
     "src/dotnet/Apps/MemeApp.Apps.SystemHost/MemeApp.Apps.SystemHost.csproj",
     "src/dotnet/Apps/MemeApp.Apps.ServerHost/MemeApp.Apps.ServerHost.csproj",
-    "tests/MemeApp.Users.Model/UsersModel.Checks.csproj",
 ]
 
 results = []

@@ -3,7 +3,9 @@
 ```csharp
 public virtual async Task DeleteAsync(DeleteSomethingCommand command, CancellationToken cancellationToken)
 {
-    await _dependency.DeleteAsync(command.Id.Value, cancellationToken).ConfigureAwait(false);
+    await _dependency
+        .DeleteAsync(command.Id.Value, cancellationToken)
+        .ConfigureAwait(false);
 
     using (Invalidation.Begin())
     {

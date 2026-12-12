@@ -44,7 +44,7 @@ Task<ImmutableList<Meme>> ListByTagAsync(...)
 
 ## Lambda Variables (LINQ)
 
-Always use full descriptive names in lambda expressions — no single letters or abbreviations:
+Name lambda parameters after what they represent, not with single letters or ad hoc abbreviations:
 
 ```csharp
 // Correct
@@ -57,6 +57,9 @@ memes.Where(m => m.MediaType == MediaType.Gif)
 tags.Select(t => t.Slug)
 ```
 
-## No Abbreviations
+## Abbreviations
 
-Full words always. No exceptions for parameters or locals.
+Prefer full words. Established domain and framework terms are fine: `dbContext`
+for an EF `DbContext`, `_dbFactory` for its factory, `_auth` for Fusion `IAuth`,
+and `userId` for a user identifier. Do not shorten names just to save space:
+use `transaction`, `exception`, and `user` rather than `tx`, `e`, and `x`.

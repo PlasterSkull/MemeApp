@@ -254,10 +254,10 @@ dotnet build $project -c Release -p:EnableMauiDevFlow=true -p:NativeWindowsOnly=
 dotnet build $project -c Release -f net11.0-android -p:EnableMauiDevFlow=true
 ```
 
-Run the MSBuild gating regression check with:
+Run the single-file C# regression check from the repository root with the project's .NET SDK:
 
 ```powershell
-node tests/native-devflow-gating.mjs
+dotnet run --file scripts/native-devflow-gating.cs
 ```
 
 This evaluates the project configuration; it does not replace Release build,

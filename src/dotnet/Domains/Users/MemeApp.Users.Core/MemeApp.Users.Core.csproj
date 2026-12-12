@@ -6,9 +6,12 @@
     <PackageReference Include="ActualLab.Fusion.EntityFramework" />
     <PackageReference Include="ActualLab.Fusion.EntityFramework.Npgsql" />
     <PackageReference Include="ActualLab.Fusion.Ext.Services" />
+    <PackageReference Include="Microsoft.Extensions.Identity.Core" />
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\..\Infrastructure\Caching\MemeApp.Infrastructure.Caching.Contracts\MemeApp.Infrastructure.Caching.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\Infrastructure\Mail\MemeApp.Infrastructure.Mail.Contracts\MemeApp.Infrastructure.Mail.Contracts.csproj" />
     <ProjectReference Include="..\MemeApp.Users.Contracts\MemeApp.Users.Contracts.csproj" />
   </ItemGroup>
 

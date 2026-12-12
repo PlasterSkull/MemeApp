@@ -1,6 +1,6 @@
 # Architecture Overview
 
-For the proposed (not implemented or approved) future architecture see
+For the partially owner-selected (not implemented in full) future architecture see
 [target structure and Fusion](target-structure.md). The tree below is a historical
 overview, not an authoritative inventory; use the repository and
 [cleanup inventory](../../project-cleanup-inventory.md) for actual projects.

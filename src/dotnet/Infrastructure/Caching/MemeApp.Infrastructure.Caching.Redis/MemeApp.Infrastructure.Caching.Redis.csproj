@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.Extensions.Caching.StackExchangeRedis" />
+    <PackageReference Include="StackExchange.Redis" />
+    <ProjectReference Include="..\MemeApp.Infrastructure.Caching.Contracts\MemeApp.Infrastructure.Caching.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\Shared\MemeApp.Common\MemeApp.Common.csproj" />
+  </ItemGroup>
+</Project>
