@@ -18,7 +18,9 @@ public interface IMemeBackendService
 
 ```csharp
 // IAuth injected via constructor
-var user = await _auth.GetUser(session, cancellationToken).ConfigureAwait(false);
+var user = await _auth
+    .GetUser(session, cancellationToken)
+    .ConfigureAwait(false);
 User.MustBeAuthenticated.Check(user, nameof(user)); // throws if not authenticated
 var ownerId = long.Parse(user.Id); // User.Id is string — parse to match MemeUserId (long)
 ```

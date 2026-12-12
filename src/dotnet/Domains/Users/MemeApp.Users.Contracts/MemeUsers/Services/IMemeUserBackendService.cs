@@ -7,9 +7,19 @@ public interface IMemeUserBackendService
     [ComputeMethod]
     Task<MemeUser?> GetAsync(MemeUserId id, CancellationToken cancellationToken);
 
-    [CommandHandler]
-    Task<MemeUser> UpdateProfileAsync(UpdateMemeUserProfileCommand command, CancellationToken cancellationToken);
+    // Advisory database reads, not reservations or cached Fusion computations.
+    Task<bool> IsLoginAvailableAsync(Login login, CancellationToken cancellationToken);
+    Task<bool> IsEmailAvailableAsync(Email email, CancellationToken cancellationToken);
 
     [CommandHandler]
-    Task DeleteAsync(DeleteMemeUserCommand command, CancellationToken cancellationToken);
+    Task<SignUpResult> SignUpAsync(SignUpCommand command, CancellationToken cancellationToken);
+
+    [CommandHandler]
+    Task ConfirmSignUpAsync(ConfirmSignUpCommand command, CancellationToken cancellationToken);
+
+    [CommandHandler]
+    Task<SignInResult> SignInAsync(SignInCommand command, CancellationToken cancellationToken);
+
+    [CommandHandler]
+    Task ConfirmSignInAsync(ConfirmSignInCommand command, CancellationToken cancellationToken);
 }

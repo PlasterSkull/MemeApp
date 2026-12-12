@@ -9,24 +9,42 @@ Never manually order module registration calls.
 Three-phase lifecycle — call in this order:
 
 ```csharp
-var fusionBuilder = services.AddFusion();
-var keeper = ModulesKeeper.Create<AppRootModule>(services, configuration, hostEnvironment, fusionBuilder);
+var fusionBuilder = builder.Services.AddFusion();
+var keeper = ModulesKeeper.Create<AppRootModule>(
+    builder,
+    builder.Services,
+    builder.Configuration,
+    builder.Environment,
+    fusionBuilder);
 
-await keeper.ExecutePreActionsAsync();      // before DI registration
-keeper.ApplyServicesConfiguration();        // DI registration
+await keeper
+    .ExecutePreActionsAsync()
+    .ConfigureAwait(false);
+keeper.ApplyServicesConfiguration();
 
 var host = builder.Build();
 
-await keeper.ExecutePostActionsAsync(host.Services);  // after IServiceProvider built
-await host.RunAsync();
+await keeper
+    .ExecutePostActionsAsync(host.Services)
+    .ConfigureAwait(false);
+await host
+    .RunAsync()
+    .ConfigureAwait(false);
 ```
 
-Modules override virtual methods on `AppModule` to participate in each phase:
+Modules override virtual methods on `ConfigurationModule` to participate in each phase:
 
 ```csharp
-public override void ConfigureServices(ModuleContext context) { ... }
-public override Task ExecutePreActionsAsync(ModuleContext context, CancellationToken cancellationToken) { ... }
-public override Task ExecutePostActionsAsync(IServiceProvider serviceProvider, CancellationToken cancellationToken) { ... }
+public override void ConfigureServices(ModuleContext context)
+{
+    context.Services.AddSingleton<IMailSender, MailSender>();
+}
+
+public override Task ExecutePreActionsAsync(ModuleContext context, CancellationToken cancellationToken) =>
+    Task.CompletedTask;
+
+public override Task ExecutePostActionsAsync(IServiceProvider serviceProvider, CancellationToken cancellationToken) =>
+    Task.CompletedTask;
 ```
 
 ## Rules

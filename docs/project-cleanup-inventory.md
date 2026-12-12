@@ -19,7 +19,7 @@ to implement those features, and no new host has been created.
 
 Other removed tests exercised only the removed stack, not the production
 implementation; they do not prove the retained application works. Checks of
-the actual shared shell, Users model and mobile router live under `tests/`.
+the actual shared shell and mobile router live under `tests/`.
 Remaining independent synthetic experiments are not production assurances.
 Historical registration research is not a working authentication flow.
 
@@ -30,8 +30,9 @@ Historical registration research is not a working authentication flow.
   verification was performed.
 - `tests/MemeApp.Mobile.Routing` checks the native XAML root and renders the real shared
   placeholder using synthetic Blazor infrastructure; it does not test a backend.
-- `tests/MemeApp.Users.Model` passed against the actual Users model using
-  SQLite and Npgsql model inspection. The shared-shell HTTP check requires a
+- The Users model check passed at the time of MA-33 using SQLite and Npgsql
+  model inspection. The check was later removed in MA-40.
+- The shared-shell HTTP check requires a
   separately owned loopback ServerHost; running it without the required URL
   fails its argument guard and the HTTP portion was not run.
 - Both independent private-metadata contract checks passed after the move.
@@ -48,10 +49,10 @@ integration with external resources remain future work subject to the
 separate architecture decision. The old prototype behavior was deliberately
 removed, not silently migrated.
 
-The pending OpenSpec gallery-filter and browser-registration proposals describe
-the prior experimental code as their starting point. Their future
-implementation plans must be reassessed against this cleanup; they have not
-been accepted, implemented or rewritten by this change.
+At the time of MA-33, the gallery-filter and browser-registration proposals
+both took the experimental code as their starting point. MA-40 later removed
+the browser-registration proposal and its synthetic flow. The current server
+account contract is [server/account-sign-in](../openspec/specs/server/account-sign-in/spec.md).
 
 Historical descriptions of the removed stack in `draft-status.md`,
 `mvp-components.md`, and .NET migration evidence are snapshots of the old

@@ -23,14 +23,18 @@ Task AddTagAsync(MemeId memeId, string tagSlug, CancellationToken cancellationTo
 
 ## Never Block
 
-Never use `.Result`, `.Wait()`, or `.GetAwaiter().GetResult()` on tasks.
+Use `await` to wait for a task. Do not use `.Result`, `.Wait()`, or
+`.GetAwaiter().GetResult()` to wait synchronously. For the one permitted use
+of `.Result` on already completed parallel tasks, see [Parallel Work](#parallel-work).
 
 ```csharp
 // Wrong
-var meme = _service.GetAsync(id).Result;
+var meme = _service.GetAsync(id, cancellationToken).Result;
 
 // Correct
-var meme = await _service.GetAsync(id);
+var meme = await _service
+    .GetAsync(id, cancellationToken)
+    .ConfigureAwait(false);
 ```
 
 ## ConfigureAwait
@@ -39,12 +43,17 @@ Use `ConfigureAwait(false)` on every `await` — **except** Blazor UI components
 
 ## Parallel Work
 
-Use `Task.WhenAll` for independent concurrent operations:
+Start independent operations before awaiting `Task.WhenAll`. After that `await`
+**completes successfully**, `.Result` is allowed on the same tasks passed to
+`WhenAll`: it reads their results without waiting. This exception does not apply
+before the `await` or to unrelated tasks.
 
 ```csharp
 var memeTask = memeService.GetAsync(id, cancellationToken);
 var tagsTask = tagService.ListForMemeAsync(id, cancellationToken);
-await Task.WhenAll(memeTask, tagsTask);
+await Task
+    .WhenAll(memeTask, tagsTask)
+    .ConfigureAwait(false);
 var meme = memeTask.Result;
 var tags = tagsTask.Result;
 ```
