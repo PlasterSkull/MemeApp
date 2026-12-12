@@ -20,17 +20,19 @@ public sealed class MediaStorageModule : ConfigurationModule
                 "A signing region is required.")
             .ValidateOnStart();
 
-        context.HostBuilder.AddSeaweedFSS3Client(connectionName, settings =>
-        {
-            var endpoint = ValidateEndpoint(settings.Endpoint, context.HostEnvironment);
-            ValidateSigningCredentials(settings.AccessKey, settings.SecretKey);
-            settings.UseSsl = endpoint.Scheme == "https";
-            settings.ForcePathStyle = true;
-            settings.DisableHealthChecks = true; // ListBuckets requires unnecessary account-wide permissions.
-            // The Toolkit callback has no service provider. Bind the same section instead of building a second provider.
-            var clientOptions = section.Get<MediaStorageSettings>() ?? new MediaStorageSettings();
-            settings.ConfigureS3Config = config => config.AuthenticationRegion = clientOptions.SigningRegion;
-        });
+        context.HostBuilder.AddSeaweedFSS3Client(
+            connectionName,
+            settings =>
+            {
+                var endpoint = ValidateEndpoint(settings.Endpoint, context.HostEnvironment);
+                ValidateSigningCredentials(settings.AccessKey, settings.SecretKey);
+                settings.UseSsl = endpoint.Scheme == "https";
+                settings.ForcePathStyle = true;
+                settings.DisableHealthChecks = true; // ListBuckets requires unnecessary account-wide permissions.
+                // The Toolkit callback has no service provider. Bind the same section instead of building a second provider.
+                var clientOptions = section.Get<MediaStorageSettings>() ?? new MediaStorageSettings();
+                settings.ConfigureS3Config = config => config.AuthenticationRegion = clientOptions.SigningRegion;
+            });
         context.Services.AddSingleton<IMediaStorage, S3MediaStorage>();
     }
 

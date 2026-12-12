@@ -75,8 +75,8 @@ internal class TagBackendService(IServiceProvider _serviceProvider, IAuth _auth)
 
         var entity = await dbContext.Tags
             .FindAsync([command.Id.Value], cancellationToken)
-            .ConfigureAwait(false)
-            ?? throw new KeyNotFoundException($"Tag {command.Id} not found.");
+            .ConfigureAwait(false) ??
+            throw new KeyNotFoundException($"Tag {command.Id} not found.");
 
         entity.Name = command.Name;
         await dbContext

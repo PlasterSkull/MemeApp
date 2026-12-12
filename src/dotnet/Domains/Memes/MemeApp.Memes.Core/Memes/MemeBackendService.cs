@@ -132,8 +132,8 @@ internal class MemeBackendService(
             .FirstOrDefaultAsync(
                 m => m.Id == command.Id.Value,
                 cancellationToken)
-            .ConfigureAwait(false)
-            ?? throw new KeyNotFoundException($"Meme {command.Id} not found.");
+            .ConfigureAwait(false) ??
+            throw new KeyNotFoundException($"Meme {command.Id} not found.");
 
         entity.Title = command.Title;
         entity.Description = command.Description;
@@ -199,8 +199,8 @@ internal class MemeBackendService(
             .FirstOrDefaultAsync(
                 m => m.Id == command.MemeId.Value,
                 cancellationToken)
-            .ConfigureAwait(false)
-            ?? throw new KeyNotFoundException($"Meme {command.MemeId} not found.");
+            .ConfigureAwait(false) ??
+            throw new KeyNotFoundException($"Meme {command.MemeId} not found.");
 
         var existingTagIds = entity.Tags
             .Select(t => t.TagId)
