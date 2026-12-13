@@ -114,8 +114,12 @@ transitive packages, not a lockfile or an exhaustive list of every AndroidX
 and framework-support package. The complete sanitized package snapshot for
 these seven projects, including every AndroidX/support package, is
 [`dotnet11-resolved-dependencies.json`](dotnet11-resolved-dependencies.json).
-The original report suggested regenerating it with `python docs/generate-dotnet11-dependency-inventory.py`, but the current generator targets a different set of projects and overwrites the historical JSON; do not run it to reproduce this snapshot. The JSON records package
-IDs and resolved versions, not dependency edges or advisory-source status.
+The original report suggested regenerating it with
+[`generate-dotnet11-dependency-inventory.py`](https://github.com/PlasterSkull/MemeApp/blob/2ae9c01a9fb1caa5ee15f3353f84818ef9ad37b3/docs/generate-dotnet11-dependency-inventory.py).
+That historical generator targeted a different set of projects and overwrote
+the JSON; it cannot reproduce this snapshot and has been removed from the
+current tree. The JSON records package IDs and resolved versions, not
+dependency edges or advisory-source status.
 Different sources or future restores may resolve differently. Runtime
 framework and workload components are separate.
 
