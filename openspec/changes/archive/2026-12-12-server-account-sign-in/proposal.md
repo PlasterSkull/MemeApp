@@ -32,5 +32,5 @@ None.
 
 Users contracts and core, server mail/cache infrastructure, Aspire resource
 references, and removal of the synthetic path from ServerHost/UI. See the
-[MA-40 plan](../../../../docs/server-accounts-plan.md) for product decisions and
+[MA-40 plan](../../../../docs/global-plans/server-accounts-plan.md) for product decisions and
 deferred work. No deployment or change to a running database is required.
