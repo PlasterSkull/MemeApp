@@ -54,6 +54,8 @@ both took the experimental code as their starting point. MA-40 later removed
 the browser-registration proposal and its synthetic flow. The current server
 account contract is [server/account-sign-in](../openspec/specs/server/account-sign-in/spec.md).
 
-Historical descriptions of the removed stack in `draft-status.md`,
-`mvp-components.md`, and .NET migration evidence are snapshots of the old
+Historical descriptions of the removed stack in
+[`draft-status.md`](https://github.com/PlasterSkull/MemeApp/blob/6b66fb92fc5a88b993b8d5a0465d6cf381b9eb5e/docs/draft-status.md),
+[`mvp-components.md`](https://github.com/PlasterSkull/MemeApp/blob/6b66fb92fc5a88b993b8d5a0465d6cf381b9eb5e/docs/mvp-components.md),
+and .NET migration evidence are snapshots of the old
 state, not runnable instructions for the current tree.
