@@ -14,7 +14,7 @@
 
 ### Deferred to client integration — not verified by archiving
 
-The [integration plan](../../../../docs/account-integration-plan.md) carries the
+The [integration plan](../../../../docs/global-plans/account-integration-plan.md) carries the
 remaining acceptance checks: sections 1–2 for 2.2, sections 2–3 for 2.3 and
 section 4 for 2.4. Keep them open until there is evidence from the appropriate
 fixture. For 2.2, offline DI resolution and serialization passed; admission

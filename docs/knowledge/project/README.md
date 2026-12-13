@@ -6,6 +6,8 @@
 | [domains/Users/README.md](domains/Users/README.md) | Users domain spec — User, UserSettings aggregates |
 | [domains/Memes/README.md](domains/Memes/README.md) | Memes domain spec — Meme, Tag aggregates |
 
+For cross-cutting plans, see the [global plans index](../../global-plans/README.md).
+
 ## Historical documentation
 
 The [.NET 11 migration validation and dependency snapshot](../../dotnet11-migration-history.md)

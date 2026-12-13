@@ -126,7 +126,7 @@ Fusion invalidation.
 и merge — только после согласования этапа.
 
 Актуальные требования — в [спецификации серверных аккаунтов](../openspec/specs/server/account-sign-in/spec.md).
-Для следующих клиентских задач — [план подключения Web/MAUI и сквозной проверки аккаунтов](account-integration-plan.md).
+Для следующих клиентских задач — [план подключения Web/MAUI и сквозной проверки аккаунтов](global-plans/account-integration-plan.md).
 
 ## Идеи для следующих задач (не требования MVP)
 
