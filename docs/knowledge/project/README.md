@@ -8,6 +8,9 @@
 
 ## Historical documentation
 
+The [.NET 11 migration validation and dependency snapshot](../../dotnet11-migration-history.md)
+records historical results and limitations, not a current audit.
+
 The following reports describe the removed prototype and experiments, not
 current behavior. Links point to the last main-tree versions before MA-47:
 
