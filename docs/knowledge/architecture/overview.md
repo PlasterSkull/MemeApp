@@ -3,7 +3,7 @@
 For the partially owner-selected (not implemented in full) future architecture see
 [target structure and Fusion](target-structure.md). The tree below is a historical
 overview, not an authoritative inventory; use the repository and
-[cleanup inventory](../../project-cleanup-inventory.md) for actual projects.
+[cleanup inventory](https://github.com/PlasterSkull/MemeApp/blob/11c9019e226425260a57f9a4b1f4f6d81cb3e7cb/docs/project-cleanup-inventory.md) for the historical comparison, not a current inventory.
 
 ## Solution Structure
 
@@ -34,7 +34,7 @@ src/dotnet/
 The experiments are retained for their existing consumers and tests; their
 location does not make them production domains or approve a future application
 architecture. Several disposable hosts and client prototypes remain under
-`Apps/`. See `docs/project-cleanup-inventory.md` for the baseline comparison.
+`Apps/`. See the [historical cleanup inventory](https://github.com/PlasterSkull/MemeApp/blob/11c9019e226425260a57f9a4b1f4f6d81cb3e7cb/docs/project-cleanup-inventory.md) for the baseline comparison.
 
 ## Layer Rules
 
