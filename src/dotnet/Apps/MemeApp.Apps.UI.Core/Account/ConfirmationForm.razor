@@ -17,12 +17,12 @@
     {
         <p role="alert">@_callbackError</p>
     }
-    else if (!string.IsNullOrEmpty(ErrorMessage))
+    @if (!string.IsNullOrEmpty(ErrorMessage))
     {
         <p role="alert">@ErrorMessage</p>
     }
-    <button type="submit" disabled="@(_busy || !OnSubmit.HasDelegate)">Подтвердить</button>
-    <button type="button" disabled="@(_busy || !OnResend.HasDelegate)" @onclick="ResendAsync">
+    <button type="submit" disabled="@(_busy || OnSubmit is null)">Подтвердить</button>
+    <button type="button" disabled="@(_busy || OnResend is null)" @onclick="ResendAsync">
         Запросить новый код
     </button>
 </form>
@@ -35,13 +35,14 @@
     private bool _busy;
     private string? _callbackError;
 
-    [Parameter] public EventCallback<string> OnSubmit { get; set; }
-    [Parameter] public EventCallback OnResend { get; set; }
+    [Parameter] public Func<string, Task>? OnSubmit { get; set; }
+    [Parameter] public Func<Task>? OnResend { get; set; }
     [Parameter] public string? ErrorMessage { get; set; }
 
     private async Task SubmitAsync()
     {
-        if (_busy || !OnSubmit.HasDelegate)
+        var onSubmit = OnSubmit;
+        if (_busy || onSubmit is null)
         {
             return;
         }
@@ -59,7 +60,7 @@
         _busy = true;
         try
         {
-            await OnSubmit.InvokeAsync(code);
+            await onSubmit(code);
         }
         catch (Exception)
         {
@@ -73,7 +74,8 @@
 
     private async Task ResendAsync()
     {
-        if (_busy || !OnResend.HasDelegate)
+        var onResend = OnResend;
+        if (_busy || onResend is null)
         {
             return;
         }
@@ -84,7 +86,7 @@
         _showErrors = false;
         try
         {
-            await OnResend.InvokeAsync();
+            await onResend();
         }
         catch (Exception)
         {

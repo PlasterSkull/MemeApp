@@ -26,11 +26,11 @@
     {
         <p role="alert">@_callbackError</p>
     }
-    else if (!string.IsNullOrEmpty(ErrorMessage))
+    @if (!string.IsNullOrEmpty(ErrorMessage))
     {
         <p role="alert">@ErrorMessage</p>
     }
-    <button type="submit" disabled="@(_submitting || !OnSubmit.HasDelegate)">Продолжить</button>
+    <button type="submit" disabled="@(_submitting || OnSubmit is null)">Продолжить</button>
 </form>
 
 @code {
@@ -46,12 +46,13 @@
 
     private bool IsIdentifierValid => Login.Validate(_identifier) || Email.Validate(_identifier);
 
-    [Parameter] public EventCallback<(string Identifier, string Password)> OnSubmit { get; set; }
+    [Parameter] public Func<(string Identifier, string Password), Task>? OnSubmit { get; set; }
     [Parameter] public string? ErrorMessage { get; set; }
 
     private async Task SubmitAsync()
     {
-        if (_submitting || !OnSubmit.HasDelegate)
+        var onSubmit = OnSubmit;
+        if (_submitting || onSubmit is null)
         {
             return;
         }
@@ -69,7 +70,7 @@
         _submitting = true;
         try
         {
-            await OnSubmit.InvokeAsync((_identifier, password));
+            await onSubmit((_identifier, password));
         }
         catch (Exception)
         {

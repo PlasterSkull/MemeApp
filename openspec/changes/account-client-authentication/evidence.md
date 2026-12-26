@@ -8,8 +8,11 @@
 - Validation uses the existing Users contracts. The submitted password or code
   is cleared before awaiting a callback, with inputs disabled during the
   callback; this does not guarantee erasure of immutable strings, browser
-  autofill or data retained by a host. Callback exceptions are mapped to an
-  unknown-result message; no exception text is displayed.
+  autofill or data retained by a host. Direct `Func` callbacks are awaited
+  without `EventCallback` cancellation handling; thrown exceptions and
+  cancelled returned tasks are intended to map to an unknown-result message.
+  The host must return the actual task and not suppress its cancellation;
+  this contract and parent re-render behavior are not runtime-verified.
 - Error messages supplied by a future host must not contain credentials,
   codes, session identifiers or raw exception details.
 - At initial commit `2fdc5f9679acee45f5c7d558c4eb1548fe2630b2`, with
@@ -18,7 +21,7 @@
   followed by `dotnet build
   src/dotnet/Apps/MemeApp.Apps.UI.Core/MemeApp.Apps.UI.Core.csproj --no-restore`
   with zero warnings and zero errors. Referenced projects were included.
-  Subsequent review fixes have not been built.
+  Subsequent review fixes, including the direct-delegate API, have not been built.
 - These observations and the build do not prove accessibility, runtime behavior,
   successful authentication or security. No tests, application launches or
   service connections were performed.

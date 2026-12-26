@@ -23,11 +23,19 @@ services, delivery, storage, server changes or claims of runtime verification.
 - Validate the existing Users contract types at the form boundary, retaining
   confirmation codes as strings. Submit valid values only through explicit
   callbacks; never manufacture a success result or handle a session ID.
+- Form callbacks are nullable `Func<..., Task>` delegates, invoked directly
+  rather than through `EventCallback`: the host must return the actual task
+  and must not hide a cancellation or wrap it in an `EventCallback` that
+  suppresses it. A thrown exception or cancelled returned task is caught
+  without logging or displaying details and shown as an unknown outcome, not
+  a confirmed rollback. Completion alone is not a success or delivery signal.
 - A host may supply only a sanitized presentation error through `ErrorMessage`;
-  it owns clearing or replacing that message. Callback exceptions, including
-  cancellation, are caught without logging or displaying their details and
-  shown as an unknown outcome, not a confirmed rollback. Callback completion
-  alone is not a success or delivery signal.
+  it owns clearing or replacing that message. The host error and a local
+  unknown-outcome message are rendered independently, so an updated host
+  message is not masked. Since direct delegates bypass the parent component's
+  `EventCallback` rendering convention, a future parent that changes its own
+  state must explicitly schedule its own render on the renderer dispatcher.
+  Integration and dispatcher behavior remain unverified.
 - Disable inputs during callbacks and clear the submitted password or code
   before awaiting the host; reset validation state so clearing does not create
   a spurious field error. This is not a guarantee of erasing immutable strings

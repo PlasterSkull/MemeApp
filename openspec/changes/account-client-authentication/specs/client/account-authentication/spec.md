@@ -39,8 +39,12 @@ interaction contract.
 - **THEN** the form does not report sign-in or claim delivery of a code.
 
 #### Scenario: Callback outcome unknown
-- **WHEN** a host callback throws or is cancelled
+- **WHEN** a host delegate throws or its returned task is cancelled
 - **THEN** the form displays a generic unknown-outcome message without exception details.
+
+#### Scenario: Host reports a separate error
+- **WHEN** the host supplies an error while the form has an unknown-outcome message
+- **THEN** the host error remains visible as well.
 
 #### Scenario: Callback in progress
 - **WHEN** a form is waiting for its host callback
