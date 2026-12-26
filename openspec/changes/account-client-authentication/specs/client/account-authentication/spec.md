@@ -1,0 +1,47 @@
+# Spec Delta
+
+## Purpose
+
+Define the closed, shared account form components and their interaction states
+as an initial stage of client account authentication in MemeApp.
+
+## ADDED Requirements
+
+### Requirement: Closed account forms
+The shared client SHALL provide registration, sign-in and confirmation form
+components without exposing them as public routes or connecting them to a live
+account service in this stage.
+
+#### Scenario: Stage deployed without integration
+- **WHEN** this stage is included without a future explicitly approved integration
+- **THEN** it creates no public account route or functional authentication endpoint.
+
+### Requirement: Registration and sign-in inputs
+The account forms SHALL accept registration login, email and password, or
+sign-in identifier and password, and show invalid input without reporting
+authentication success.
+
+#### Scenario: Invalid fields
+- **WHEN** a user submits invalid registration or sign-in input
+- **THEN** the form shows a relevant error and does not report successful authentication.
+
+### Requirement: Confirmation interaction
+The confirmation form SHALL keep the entered code as text, including leading
+zeroes, and support a request for a replacement code through its host-supplied
+interaction contract.
+
+#### Scenario: Invalid code
+- **WHEN** the user enters a code that does not contain four ASCII digits
+- **THEN** the form rejects the input without reporting success.
+
+#### Scenario: Failed interaction
+- **WHEN** the host reports an error, cancellation or unavailability
+- **THEN** the form does not report sign-in or claim delivery of a code.
+
+### Requirement: Accessible forms
+Account forms SHALL support keyboard navigation and associate inputs with
+labels and errors readable by assistive technology.
+
+#### Scenario: Validation feedback
+- **WHEN** an input is rejected
+- **THEN** its error is available to the user without exposing secrets.

@@ -1,0 +1,81 @@
+@using MemeApp.Users.Contracts
+@using Microsoft.AspNetCore.Components
+
+<form @onsubmit="SubmitAsync" @onsubmit:preventDefault novalidate>
+    <div>
+        <label for="@_codeId">Код подтверждения</label>
+        <input id="@_codeId" type="text" inputmode="numeric" autocomplete="one-time-code"
+               @bind="_code"
+               aria-invalid="@(_showErrors && !ConfirmationCode.Validate(_code) ? "true" : "false")"
+               aria-describedby="@(_showErrors && !ConfirmationCode.Validate(_code) ? _codeErrorId : null)" />
+        @if (_showErrors && !ConfirmationCode.Validate(_code))
+        {
+            <p id="@_codeErrorId" role="alert">Введите четыре цифры кода.</p>
+        }
+    </div>
+    @if (!string.IsNullOrEmpty(ErrorMessage))
+    {
+        <p role="alert">@ErrorMessage</p>
+    }
+    <button type="submit" disabled="@(_busy || !OnSubmit.HasDelegate)">Подтвердить</button>
+    <button type="button" disabled="@(_busy || !OnResend.HasDelegate)" @onclick="ResendAsync">
+        Запросить новый код
+    </button>
+</form>
+
+@code {
+    private readonly string _codeId = $"confirmation-code-{Guid.NewGuid():N}";
+    private readonly string _codeErrorId = $"confirmation-code-error-{Guid.NewGuid():N}";
+    private string _code = "";
+    private bool _showErrors;
+    private bool _busy;
+
+    [Parameter] public EventCallback<string> OnSubmit { get; set; }
+    [Parameter] public EventCallback OnResend { get; set; }
+    [Parameter] public string? ErrorMessage { get; set; }
+
+    private async Task SubmitAsync()
+    {
+        if (_busy || !OnSubmit.HasDelegate)
+        {
+            return;
+        }
+
+        _showErrors = true;
+        if (!ConfirmationCode.Validate(_code))
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            await OnSubmit.InvokeAsync(_code);
+        }
+        finally
+        {
+            _code = "";
+            _busy = false;
+        }
+    }
+
+    private async Task ResendAsync()
+    {
+        if (_busy || !OnResend.HasDelegate)
+        {
+            return;
+        }
+
+        _busy = true;
+        _code = "";
+        _showErrors = false;
+        try
+        {
+            await OnResend.InvokeAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}
