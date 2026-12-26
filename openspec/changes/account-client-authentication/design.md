@@ -44,6 +44,11 @@ services, delivery, storage, server changes or claims of runtime verification.
   before awaiting the host; reset validation state so clearing does not create
   a spurious field error. This is not a guarantee of erasing immutable strings
   or values retained by the host. A future host owns the session lifecycle.
+- Forms use POST as the HTML fallback so that a submission before interactivity
+  does not put input values in a URL. This does not make fallback submission
+  safe or functional: a future host must gate rendering and actions until an
+  interactive circuit is ready and prevent unhandled fallback requests from
+  accepting, logging or processing credentials. The closed stage adds no route.
 - The parameterless resend callback is only a UI intent, not an implemented
   Users API. A future integration must choose and validate the session-bound
   operation, context, throttling and error mapping before wiring it.

@@ -1,7 +1,7 @@
 @using MemeApp.Users.Contracts
 @using Microsoft.AspNetCore.Components
 
-<form @onsubmit="SubmitAsync" @onsubmit:preventDefault novalidate>
+<form method="post" @onsubmit="SubmitAsync" @onsubmit:preventDefault novalidate>
     <div>
         <label for="@_loginId">Логин</label>
         <input id="@_loginId" @bind="_login" autocomplete="username" disabled="@_submitting"

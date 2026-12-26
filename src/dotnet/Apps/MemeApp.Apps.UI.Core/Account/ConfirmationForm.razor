@@ -1,7 +1,7 @@
 @using MemeApp.Users.Contracts
 @using Microsoft.AspNetCore.Components
 
-<form @onsubmit="SubmitAsync" @onsubmit:preventDefault novalidate>
+<form method="post" @onsubmit="SubmitAsync" @onsubmit:preventDefault novalidate>
     <div>
         <label for="@_codeId">Код подтверждения</label>
         <input id="@_codeId" type="text" inputmode="numeric" autocomplete="one-time-code"
