@@ -61,8 +61,10 @@ services, delivery, storage, server changes or claims of runtime verification.
   routes and need a later security-reviewed integration.
 - [External presentation messages may reveal secrets] → The future host must
   supply only safe messages; never pass exception or credential text.
-- [No runtime or accessibility checks] → Record the targeted build and
-  remaining gaps; do not describe the forms as behaviorally verified.
+- [Limited runtime and accessibility evidence] → The synthetic loopback host
+  exercised selected interactions and a small keyboard/accessibility-tree
+  inspection. Production and MAUI hosts, screen readers and complete behavior
+  remain unverified; see evidence.md for the precise scope.
 
 ## Migration Plan
 
@@ -78,3 +80,22 @@ session limit; renewal and per-device revocation remain to be designed and
 verified on a trusted server boundary. The MAUI handoff and platform binding
 remain unselected. The Redis verifier and Fusion journal risks must be resolved
 before real use. Offline behavior must not imply a new cache-access policy.
+
+## Follow-up: MudBlazor and host integration
+
+The owner intends to use MudBlazor, but this closed stage does not yet depend
+on it. `Directory.Packages.props` lists version 9.4.0; a central version entry
+is not a package reference or proof of host setup. The locally cached 9.4.0
+package advertises net8.0, net9.0 and net10.0 assets, not a net11.0 asset;
+NuGet compatibility and actual execution in this solution remain unverified.
+UI.Core and the current ServerHost and NativeHost do not register Mud services
+or providers or include its assets.
+
+A subsequent, separately specified integration can compare one real account
+form and a compact dialog using a selected package version. It must account for
+service registration, interactive provider placement, CSS/JS and CSP in each
+host, choose either `MudForm` or `EditForm` deliberately, and verify Enter,
+async validation, accessibility and lifecycle in web and target MAUI hosts.
+The research snapshot describes a later MudBlazor development revision, so
+its behavior must not be assumed identical to 9.4.0. This is a proposed
+investigation, not a package upgrade, approved visual design or security gate.
