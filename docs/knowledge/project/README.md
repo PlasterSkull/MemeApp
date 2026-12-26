@@ -10,8 +10,8 @@ For cross-cutting plans, see the [global plans index](../../global-plans/README.
 
 ## Historical documentation
 
-The [.NET 11 migration validation and dependency snapshot](../../dotnet11-migration-history.md)
-records historical results and limitations, not a current audit.
+The [.NET 11 migration validation and dependency snapshot](https://github.com/PlasterSkull/MemeApp/blob/11c9019e226425260a57f9a4b1f4f6d81cb3e7cb/docs/dotnet11-migration-history.md)
+records historical results and limitations, not a current audit. The [resolved dependency JSON](https://github.com/PlasterSkull/MemeApp/blob/11c9019e226425260a57f9a4b1f4f6d81cb3e7cb/docs/dotnet11-resolved-dependencies.json) is the same historical snapshot.
 
 The following reports describe the removed prototype and experiments, not
 current behavior. Links point to the last main-tree versions before MA-47:
@@ -23,4 +23,4 @@ current behavior. Links point to the last main-tree versions before MA-47:
 - [Media V2 storage boundary](https://github.com/PlasterSkull/MemeApp/blob/6b66fb92fc5a88b993b8d5a0465d6cf381b9eb5e/docs/media-v2-storage-boundary.md)
 
 For the prototype removal and validation limits, see the
-[cleanup inventory](../../project-cleanup-inventory.md).
+[cleanup inventory](https://github.com/PlasterSkull/MemeApp/blob/11c9019e226425260a57f9a4b1f4f6d81cb3e7cb/docs/project-cleanup-inventory.md).
