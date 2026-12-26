@@ -1,4 +1,4 @@
-# Static evidence
+# Evidence
 
 - The three new UI.Core components declare no `@page` route and are not
   referenced by a host or router in this change.
@@ -24,7 +24,12 @@
   followed by `dotnet build
   src/dotnet/Apps/MemeApp.Apps.UI.Core/MemeApp.Apps.UI.Core.csproj --no-restore`
   with zero warnings and zero errors. Referenced projects were included.
-  Subsequent review fixes, including the direct-delegate API, have not been built.
+  At commit `246040cfe9e4e5d163f5177a09048ca4eec5f2b9`, the same
+  `dotnet build ... --no-restore` command succeeded with zero warnings and zero
+  errors, including the review fixes; no restore was needed for that build.
+- `openspec validate account-client-authentication --strict` succeeded after
+  the evidence and task wording updates. This validates the planning artifacts,
+  not the form behavior.
 - These observations and the build do not prove accessibility, runtime behavior,
   successful authentication or security. No tests, application launches or
   service connections were performed.

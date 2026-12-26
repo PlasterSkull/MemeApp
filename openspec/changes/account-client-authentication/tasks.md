@@ -14,9 +14,9 @@
 - [x] 2.1 Review the resulting diff for new routes, server connections, secret
   storage and unrelated edits; record that these static observations do not
   prove runtime behavior.
-- [ ] 2.2 Once separately authorized, build and verify accessibility and
-  client behavior in suitable environments; record exact evidence and
-  limitations without running or adding tests before owner direction.
+- [ ] 2.2 Verify accessibility and client behavior in suitable environments;
+  record exact evidence and limitations without running or adding tests before
+  owner direction. The targeted build is recorded separately in evidence.md.
 
 ## Workflow follow-up
 

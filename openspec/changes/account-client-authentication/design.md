@@ -56,8 +56,8 @@ services, delivery, storage, server changes or claims of runtime verification.
   routes and need a later security-reviewed integration.
 - [External presentation messages may reveal secrets] → The future host must
   supply only safe messages; never pass exception or credential text.
-- [No runtime or accessibility checks] → Record the earlier separately
-  authorized build and remaining gaps; the review fixes have not been built.
+- [No runtime or accessibility checks] → Record the targeted build and
+  remaining gaps; do not describe the forms as behaviorally verified.
 
 ## Migration Plan
 
