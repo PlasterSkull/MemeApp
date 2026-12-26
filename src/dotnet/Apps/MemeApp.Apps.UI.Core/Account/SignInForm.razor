@@ -4,7 +4,7 @@
 <form @onsubmit="SubmitAsync" @onsubmit:preventDefault novalidate>
     <div>
         <label for="@_identifierId">Логин или электронная почта</label>
-        <input id="@_identifierId" @bind="_identifier" autocomplete="username"
+        <input id="@_identifierId" @bind="_identifier" autocomplete="username" disabled="@_submitting"
                aria-invalid="@(_showErrors && !IsIdentifierValid ? "true" : "false")"
                aria-describedby="@(_showErrors && !IsIdentifierValid ? _identifierErrorId : null)" />
         @if (_showErrors && !IsIdentifierValid)
@@ -14,7 +14,7 @@
     </div>
     <div>
         <label for="@_passwordId">Пароль</label>
-        <input id="@_passwordId" type="password" @bind="_password" autocomplete="current-password"
+        <input id="@_passwordId" type="password" @bind="_password" autocomplete="current-password" disabled="@_submitting"
                aria-invalid="@(_showErrors && !Password.Validate(_password) ? "true" : "false")"
                aria-describedby="@(_showErrors && !Password.Validate(_password) ? _passwordErrorId : null)" />
         @if (_showErrors && !Password.Validate(_password))
@@ -22,7 +22,11 @@
             <p id="@_passwordErrorId" role="alert">Пароль должен содержать от 12 до 128 символов.</p>
         }
     </div>
-    @if (!string.IsNullOrEmpty(ErrorMessage))
+    @if (_callbackError is not null)
+    {
+        <p role="alert">@_callbackError</p>
+    }
+    else if (!string.IsNullOrEmpty(ErrorMessage))
     {
         <p role="alert">@ErrorMessage</p>
     }
@@ -38,6 +42,7 @@
     private string _password = "";
     private bool _showErrors;
     private bool _submitting;
+    private string? _callbackError;
 
     private bool IsIdentifierValid => Login.Validate(_identifier) || Email.Validate(_identifier);
 
@@ -51,20 +56,27 @@
             return;
         }
 
+        _callbackError = null;
         _showErrors = true;
         if (!IsIdentifierValid || !Password.Validate(_password))
         {
             return;
         }
 
+        var password = _password;
+        _password = "";
+        _showErrors = false;
         _submitting = true;
         try
         {
-            await OnSubmit.InvokeAsync((_identifier, _password));
+            await OnSubmit.InvokeAsync((_identifier, password));
+        }
+        catch (Exception)
+        {
+            _callbackError = "Результат действия неизвестен.";
         }
         finally
         {
-            _password = "";
             _submitting = false;
         }
     }

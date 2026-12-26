@@ -38,6 +38,14 @@ interaction contract.
 - **WHEN** the host reports an error, cancellation or unavailability
 - **THEN** the form does not report sign-in or claim delivery of a code.
 
+#### Scenario: Callback outcome unknown
+- **WHEN** a host callback throws or is cancelled
+- **THEN** the form displays a generic unknown-outcome message without exception details.
+
+#### Scenario: Callback in progress
+- **WHEN** a form is waiting for its host callback
+- **THEN** its input controls are disabled and cleared submitted secrets do not create validation errors.
+
 ### Requirement: Accessible forms
 Account forms SHALL support keyboard navigation and associate inputs with
 labels and errors readable by assistive technology.

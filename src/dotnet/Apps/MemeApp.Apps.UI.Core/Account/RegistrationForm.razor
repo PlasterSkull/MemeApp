@@ -4,7 +4,7 @@
 <form @onsubmit="SubmitAsync" @onsubmit:preventDefault novalidate>
     <div>
         <label for="@_loginId">Логин</label>
-        <input id="@_loginId" @bind="_login" autocomplete="username"
+        <input id="@_loginId" @bind="_login" autocomplete="username" disabled="@_submitting"
                aria-invalid="@(_showErrors && !Login.Validate(_login) ? "true" : "false")"
                aria-describedby="@(_showErrors && !Login.Validate(_login) ? _loginErrorId : null)" />
         @if (_showErrors && !Login.Validate(_login))
@@ -14,7 +14,7 @@
     </div>
     <div>
         <label for="@_emailId">Электронная почта</label>
-        <input id="@_emailId" type="email" @bind="_email" autocomplete="email"
+        <input id="@_emailId" type="email" @bind="_email" autocomplete="email" disabled="@_submitting"
                aria-invalid="@(_showErrors && !Email.Validate(_email) ? "true" : "false")"
                aria-describedby="@(_showErrors && !Email.Validate(_email) ? _emailErrorId : null)" />
         @if (_showErrors && !Email.Validate(_email))
@@ -24,7 +24,7 @@
     </div>
     <div>
         <label for="@_passwordId">Пароль</label>
-        <input id="@_passwordId" type="password" @bind="_password" autocomplete="new-password"
+        <input id="@_passwordId" type="password" @bind="_password" autocomplete="new-password" disabled="@_submitting"
                aria-invalid="@(_showErrors && !Password.Validate(_password) ? "true" : "false")"
                aria-describedby="@(_showErrors && !Password.Validate(_password) ? _passwordErrorId : null)" />
         @if (_showErrors && !Password.Validate(_password))
@@ -32,7 +32,11 @@
             <p id="@_passwordErrorId" role="alert">Пароль должен содержать от 12 до 128 символов.</p>
         }
     </div>
-    @if (!string.IsNullOrEmpty(ErrorMessage))
+    @if (_callbackError is not null)
+    {
+        <p role="alert">@_callbackError</p>
+    }
+    else if (!string.IsNullOrEmpty(ErrorMessage))
     {
         <p role="alert">@ErrorMessage</p>
     }
@@ -51,6 +55,7 @@
     private string _password = "";
     private bool _showErrors;
     private bool _submitting;
+    private string? _callbackError;
 
     [Parameter] public EventCallback<(string Login, string Email, string Password)> OnSubmit { get; set; }
     [Parameter] public string? ErrorMessage { get; set; }
@@ -62,20 +67,27 @@
             return;
         }
 
+        _callbackError = null;
         _showErrors = true;
         if (!Login.Validate(_login) || !Email.Validate(_email) || !Password.Validate(_password))
         {
             return;
         }
 
+        var password = _password;
+        _password = "";
+        _showErrors = false;
         _submitting = true;
         try
         {
-            await OnSubmit.InvokeAsync((_login, _email, _password));
+            await OnSubmit.InvokeAsync((_login, _email, password));
+        }
+        catch (Exception)
+        {
+            _callbackError = "Результат действия неизвестен.";
         }
         finally
         {
-            _password = "";
             _submitting = false;
         }
     }

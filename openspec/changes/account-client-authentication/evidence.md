@@ -5,16 +5,20 @@
 - Source inspection found no network client, session identifier, logger,
   persistent storage or success state in the new components. Their callbacks
   are supplied by a future host and disabled when no handler is present.
-- Validation uses the existing Users contracts. Password and confirmation
-  fields are cleared after callback completion; this does not guarantee
-  erasure of immutable strings, browser autofill or data retained by a host.
+- Validation uses the existing Users contracts. The submitted password or code
+  is cleared before awaiting a callback, with inputs disabled during the
+  callback; this does not guarantee erasure of immutable strings, browser
+  autofill or data retained by a host. Callback exceptions are mapped to an
+  unknown-result message; no exception text is displayed.
 - Error messages supplied by a future host must not contain credentials,
   codes, session identifiers or raw exception details.
-- With separate owner permission, `dotnet restore
+- At initial commit `2fdc5f9679acee45f5c7d558c4eb1548fe2630b2`, with
+  separate owner permission, `dotnet restore
   src/dotnet/Apps/MemeApp.Apps.UI.Core/MemeApp.Apps.UI.Core.csproj` succeeded,
   followed by `dotnet build
   src/dotnet/Apps/MemeApp.Apps.UI.Core/MemeApp.Apps.UI.Core.csproj --no-restore`
   with zero warnings and zero errors. Referenced projects were included.
+  Subsequent review fixes have not been built.
 - These observations and the build do not prove accessibility, runtime behavior,
   successful authentication or security. No tests, application launches or
   service connections were performed.

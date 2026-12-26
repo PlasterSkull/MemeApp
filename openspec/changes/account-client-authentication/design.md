@@ -23,10 +23,18 @@ services, delivery, storage, server changes or claims of runtime verification.
 - Validate the existing Users contract types at the form boundary, retaining
   confirmation codes as strings. Submit valid values only through explicit
   callbacks; never manufacture a success result or handle a session ID.
-- Keep error output limited to messages supplied as an explicit presentation
-  parameter, not arbitrary exceptions. Provide no persistent password or code
-  storage. A future host owns asynchronous result handling and the approved
-  session lifecycle.
+- A host may supply only a sanitized presentation error through `ErrorMessage`;
+  it owns clearing or replacing that message. Callback exceptions, including
+  cancellation, are caught without logging or displaying their details and
+  shown as an unknown outcome, not a confirmed rollback. Callback completion
+  alone is not a success or delivery signal.
+- Disable inputs during callbacks and clear the submitted password or code
+  before awaiting the host; reset validation state so clearing does not create
+  a spurious field error. This is not a guarantee of erasing immutable strings
+  or values retained by the host. A future host owns the session lifecycle.
+- The parameterless resend callback is only a UI intent, not an implemented
+  Users API. A future integration must choose and validate the session-bound
+  operation, context, throttling and error mapping before wiring it.
 - Follow labels, input types and error associations in the components rather
   than introducing a new UI package. No platform-specific dependency is needed.
 
@@ -36,8 +44,8 @@ services, delivery, storage, server changes or claims of runtime verification.
   routes and need a later security-reviewed integration.
 - [External presentation messages may reveal secrets] → The future host must
   supply only safe messages; never pass exception or credential text.
-- [No runtime or accessibility checks] → Record the separately authorized
-  build and remaining gaps; do not describe these components as proven working.
+- [No runtime or accessibility checks] → Record the earlier separately
+  authorized build and remaining gaps; the review fixes have not been built.
 
 ## Migration Plan
 

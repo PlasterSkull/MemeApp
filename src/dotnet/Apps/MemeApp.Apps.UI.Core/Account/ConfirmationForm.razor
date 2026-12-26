@@ -5,7 +5,7 @@
     <div>
         <label for="@_codeId">Код подтверждения</label>
         <input id="@_codeId" type="text" inputmode="numeric" autocomplete="one-time-code"
-               @bind="_code"
+               @bind="_code" disabled="@_busy"
                aria-invalid="@(_showErrors && !ConfirmationCode.Validate(_code) ? "true" : "false")"
                aria-describedby="@(_showErrors && !ConfirmationCode.Validate(_code) ? _codeErrorId : null)" />
         @if (_showErrors && !ConfirmationCode.Validate(_code))
@@ -13,7 +13,11 @@
             <p id="@_codeErrorId" role="alert">Введите четыре цифры кода.</p>
         }
     </div>
-    @if (!string.IsNullOrEmpty(ErrorMessage))
+    @if (_callbackError is not null)
+    {
+        <p role="alert">@_callbackError</p>
+    }
+    else if (!string.IsNullOrEmpty(ErrorMessage))
     {
         <p role="alert">@ErrorMessage</p>
     }
@@ -29,6 +33,7 @@
     private string _code = "";
     private bool _showErrors;
     private bool _busy;
+    private string? _callbackError;
 
     [Parameter] public EventCallback<string> OnSubmit { get; set; }
     [Parameter] public EventCallback OnResend { get; set; }
@@ -41,20 +46,27 @@
             return;
         }
 
+        _callbackError = null;
         _showErrors = true;
         if (!ConfirmationCode.Validate(_code))
         {
             return;
         }
 
+        var code = _code;
+        _code = "";
+        _showErrors = false;
         _busy = true;
         try
         {
-            await OnSubmit.InvokeAsync(_code);
+            await OnSubmit.InvokeAsync(code);
+        }
+        catch (Exception)
+        {
+            _callbackError = "Результат действия неизвестен.";
         }
         finally
         {
-            _code = "";
             _busy = false;
         }
     }
@@ -67,11 +79,16 @@
         }
 
         _busy = true;
+        _callbackError = null;
         _code = "";
         _showErrors = false;
         try
         {
             await OnResend.InvokeAsync();
+        }
+        catch (Exception)
+        {
+            _callbackError = "Результат действия неизвестен.";
         }
         finally
         {
