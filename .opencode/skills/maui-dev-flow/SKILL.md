@@ -1,14 +1,20 @@
 ---
-name: memeapp-devflow
-description: Use when investigating or explicitly using the experimental MAUI DevFlow diagnostic in MemeApp NativeHost, including its UI or Blazor WebView inspection.
+name: maui-dev-flow
+description: Use when investigating or explicitly using experimental MAUI DevFlow diagnostics in MemeApp NativeHost, including native UI and Blazor WebView inspection, and the supporting isolated Aspire and Android workflow.
 ---
 
-# MemeApp DevFlow
+# MAUI DevFlow in MemeApp
 
-Read [docs/devflow.md](../../../docs/devflow.md) from this skill directory before
-planning or using DevFlow. It is the technical source for scope, prerequisites,
-versions, procedures, evidence and their limits; check the current project and
-tool state rather than assuming historical examples still apply.
+Read [the NativeHost guide](references/nativehost-guide.md) before planning or
+using DevFlow. It contains the prerequisites, pinned versions, procedures,
+historical evidence and limitations. Commands in that guide assume the
+repository root unless stated otherwise. Check current project and tool state
+rather than assuming historical examples still apply.
+
+The diagnostic target is MAUI NativeHost. The guide also includes Aspire,
+server and Android/ADB operations solely as supporting steps for its isolated
+diagnostic scenario; it is not a general server, Aspire or project development
+guide. Consult the applicable project or Aspire guidance for those operations.
 
 - Use only for an authorized diagnostic task, in a trusted environment with
   isolated non-sensitive test data. DevFlow has powerful read/write access;

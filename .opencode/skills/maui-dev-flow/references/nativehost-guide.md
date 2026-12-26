@@ -1,5 +1,11 @@
 # NativeHost DevFlow (experimental)
 
+This guide is the technical reference for the MAUI DevFlow skill. Its Aspire,
+server and Android operations support the specific isolated NativeHost
+diagnostic scenario below, not general server or project administration.
+Unless stated otherwise, run repository-relative commands from the repository
+root. Historical evidence is not a current test result.
+
 DevFlow is an experimental development diagnostic with powerful read/write access
 to the app, its UI, and potentially its storage. Do not use it with private data,
 on untrusted devices or networks, or where other local users/processes are not
