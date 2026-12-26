@@ -27,9 +27,37 @@
   At commit `246040cfe9e4e5d163f5177a09048ca4eec5f2b9`, the same
   `dotnet build ... --no-restore` command succeeded with zero warnings and zero
   errors, including the review fixes; no restore was needed for that build.
+- At commit `0a8c32d64674df81db67cb4832bbf53fbce797c4`, the same UI.Core
+  build succeeded without restore, warnings or errors. That commit changes the
+  form fallback method to POST; it does not make fallback submission safe.
+- In an isolated loopback-only temporary Blazor host with synthetic callbacks
+  and data, manual browser interaction exercised the actual UI.Core components
+  with the same form source as `0a8c32d`: empty registration showed three field
+  errors; valid registration reached a synthetic callback and cleared the
+  password; confirmation preserved leading zeroes, cleared the code and showed
+  an unknown outcome on a cancelled callback; a subsequent invalid submit
+  retained that warning and showed a field error. A simultaneous host error
+  remained visible. A held sign-in callback disabled its fields and submit
+  button until completion; a throwing resend showed the generic warning.
+- The browser accessibility tree exposed the expected labels and alerts; one
+  keyboard Tab moved from login to email, and an invalid code input referenced
+  its error with `aria-describedby`. This is a limited manual inspection, not
+  a comprehensive accessibility or screen-reader assessment.
+- An initial manual-host misconfiguration left the forms noninteractive: a
+  submission used the browser's default GET and navigated to a URL containing
+  a query. Only empty synthetic inputs were submitted in that observation.
+  The POST fallback in `0a8c32d` prevents values being placed in that URL, but
+  a future host must still guard against fallback submission and credential
+  processing when interactivity is unavailable.
+- The initial temporary-host startup selected the user-profile data-protection
+  repository before isolation was configured. No key write there appeared in
+  the observed log, but reads or writes there cannot be ruled out. Subsequent
+  runs used a temporary key repository and ephemeral provider; generated
+  throwaway local artifacts were retained rather than deleting user data.
 - `openspec validate account-client-authentication --strict` succeeded after
   the evidence and task wording updates. This validates the planning artifacts,
   not the form behavior.
-- These observations and the build do not prove accessibility, runtime behavior,
-  successful authentication or security. No tests, application launches or
-  service connections were performed.
+- These observations do not prove complete accessibility, production-host or
+  MAUI behavior, successful authentication or security. No tests, real account
+  backend, database, Redis or mail service were run; no automated tests were
+  added or executed.
