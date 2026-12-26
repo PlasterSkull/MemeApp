@@ -47,13 +47,13 @@
             return;
         }
 
-        _callbackError = null;
         _showErrors = true;
         if (!ConfirmationCode.Validate(_code))
         {
             return;
         }
 
+        _callbackError = null;
         var code = _code;
         _code = "";
         _showErrors = false;

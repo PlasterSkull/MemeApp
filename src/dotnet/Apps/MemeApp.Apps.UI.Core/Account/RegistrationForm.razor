@@ -68,13 +68,13 @@
             return;
         }
 
-        _callbackError = null;
         _showErrors = true;
         if (!Login.Validate(_login) || !Email.Validate(_email) || !Password.Validate(_password))
         {
             return;
         }
 
+        _callbackError = null;
         var password = _password;
         _password = "";
         _showErrors = false;

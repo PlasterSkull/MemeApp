@@ -42,6 +42,10 @@ interaction contract.
 - **WHEN** a host delegate throws or its returned task is cancelled
 - **THEN** the form displays a generic unknown-outcome message without exception details.
 
+#### Scenario: Invalid submission after unknown outcome
+- **WHEN** the user submits invalid input after an unknown callback outcome
+- **THEN** the unknown-outcome warning remains visible alongside validation feedback.
+
 #### Scenario: Host reports a separate error
 - **WHEN** the host supplies an error while the form has an unknown-outcome message
 - **THEN** the host error remains visible as well.

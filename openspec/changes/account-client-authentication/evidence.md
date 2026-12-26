@@ -13,6 +13,9 @@
   cancelled returned tasks are intended to map to an unknown-result message.
   The host must return the actual task and not suppress its cancellation;
   this contract and parent re-render behavior are not runtime-verified.
+- Source inspection shows validation returns before clearing the unknown-outcome
+  warning for an invalid submission. A new valid callback or resend clears
+  that warning; the host remains responsible for the recovery flow.
 - Error messages supplied by a future host must not contain credentials,
   codes, session identifiers or raw exception details.
 - At initial commit `2fdc5f9679acee45f5c7d558c4eb1548fe2630b2`, with
