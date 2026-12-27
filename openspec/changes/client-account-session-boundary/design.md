@@ -34,6 +34,16 @@ that state. This is not a trusted recovery boundary or working authentication.
 Actual integration, sensitive journal handling and public-deployment gates
 remain open and are not represented as satisfied by the closed dev step.
 
+A subsequent closed-dev step adds a non-routable `AccountUsersHost` and
+`AccountUsersAdapter` to ServerHost. The adapter uses the existing Fusion
+commander, requires an initialized scoped session resolver, preserves
+registration-versus-sign-in confirmation purpose and checks Fusion `IAuth`
+after a completed confirmation. It is not registered, mounted or routed by
+the current host. `IAuth` is a computed service, so this observation is not
+proof of authoritative freshness or security. The adapter has no resend
+operation, no durable recovery or 30/90 enforcement; the mail sender is
+still a stub. Its actual Users/Fusion interaction is unverified.
+
 The centrally pinned Fusion 16.2.45 tag resolves to source commit
 `ee2af59fc5a09473bbedf244d53e36e46f5ae8c9` in the local official checkout.
 At that commit `SessionMiddleware` reads a session cookie and sets the scoped
@@ -90,6 +100,9 @@ deployment. The closed dev flow does not itself authorize public exposure.
    The closed client flow rejects unknown numeric values and outcomes not
    expected for the confirmation stage; the enum alone does not. It does not
    verify a trusted attempt, survive remount, or validate the host's assertion.
+   The closed-dev adapter's `Confirmed` is based on a completed command and
+   Fusion `IAuth` observation; it must not be interpreted as satisfying the
+   trusted authoritative-confirmation requirement above.
    Payloads contain no password, code, session identifier or exception text.
    Error text, enumeration resistance and rate-limit disclosure require review.
    Alternative: expose internal enums directly; rejected because they are

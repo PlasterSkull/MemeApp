@@ -1,0 +1,21 @@
+@using ActualLab.CommandR
+@using ActualLab.Fusion
+@using ActualLab.Fusion.Authentication
+@using MemeApp.Apps.ServerHost.Account
+@using MemeApp.Apps.UI.Core.Account
+@inject ICommander Commander
+@inject ISessionResolver SessionResolver
+@inject IAuth Auth
+
+<AccountFlow OnRegister="_adapter.RegisterAsync"
+             OnSignIn="_adapter.SignInAsync"
+             OnConfirm="_adapter.ConfirmAsync" />
+
+@code {
+    private AccountUsersAdapter _adapter = null!;
+
+    protected override void OnInitialized()
+    {
+        _adapter = new AccountUsersAdapter(Commander, SessionResolver, Auth);
+    }
+}

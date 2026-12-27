@@ -10,6 +10,10 @@ else if (_completed)
 }
 else if (_awaitingCode)
 {
+    @if (!string.IsNullOrEmpty(_status))
+    {
+        <p role="status">@_status</p>
+    }
     <ConfirmationForm OnSubmit="ConfirmationHandler" OnResend="ResendHandler" ErrorMessage="@_message" />
 }
 else
@@ -35,6 +39,7 @@ else
     private bool _blocked;
     private bool _busy;
     private string? _message;
+    private string? _status;
 
     [Parameter] public Func<(string Login, string Email, string Password), Task<AccountInteractionOutcome>>? OnRegister { get; set; }
     [Parameter] public Func<(string Identifier, string Password), Task<AccountInteractionOutcome>>? OnSignIn { get; set; }
@@ -103,6 +108,7 @@ else
 
         _busy = true;
         _message = null;
+        _status = null;
         await InvokeAsync(StateHasChanged);
         try
         {
@@ -111,7 +117,7 @@ else
             {
                 case AccountInteractionOutcome.AwaitingCode when !isConfirmation:
                     _awaitingCode = true;
-                    _message = "Запрос обработан. Доставка письма не подтверждена.";
+                    _status = "Запрос обработан. Доставка письма не подтверждена.";
                     break;
                 case AccountInteractionOutcome.Rejected:
                     _message = "Не удалось выполнить действие. Проверьте данные.";

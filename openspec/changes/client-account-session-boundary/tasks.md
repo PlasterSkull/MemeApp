@@ -25,6 +25,21 @@
   the local flow. No account backend or shared service was connected. Reload
   resets local state; real sessions, security, accessibility, actual Web/MAUI
   hosts, errors and all possible races remain unverified. No tests ran.
+  A later manual inspection in the same kind of synthetic host observed the
+  delivery-not-confirmed text as `role=status`, rather than an error alert.
+
+- [x] 0.3 Add a non-routable ServerHost component and adapter that call the
+  existing Users commands through Fusion, preserve the returned confirmation
+  purpose, and accept a session only through an initialized resolver. Build
+  ServerHost without registering or mounting them; record missing dev-host
+  composition and unresolved session, mail and journal limitations.
+
+  Evidence: `dotnet build` of ServerHost with `--no-restore` succeeded with
+  zero warnings and errors. The component has no route and is not mounted;
+  no Users service, database, Redis or mail was run. The adapter and actual
+  session observation have not been exercised. Confirmation uses Fusion's
+  cached `IAuth` observation, not a proven authoritative security boundary.
+  The existing mail sender is a stub and resend is not wired.
 
 ## 1. Decisions and review gates
 

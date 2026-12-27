@@ -38,8 +38,10 @@ Client and Server design across UI.Core, ServerHost, Users and Fusion session
 composition; future native integration depends on a separately selected handoff.
 The first limited apply added an unused outcome enum; a later closed-dev step
 made it public for the non-routable UI.Core `AccountFlow` and added local
-stage handling through host-supplied callbacks. There is no backend adapter or
-host wiring. The session boundary remains proposed and unimplemented; this
+stage handling through host-supplied callbacks. A subsequent closed-dev adapter
+and host component call existing Users/Fusion contracts, but are not mounted
+or registered and have not been exercised against a backend. The session
+boundary remains proposed and unimplemented; this
 is not a public endpoint, verified security or completion of MA-44. Public
 deployment remains subject to its stated gates. No tests or shared services
 are authorized by this proposal.
