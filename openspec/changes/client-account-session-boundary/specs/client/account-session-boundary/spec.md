@@ -24,6 +24,10 @@ success or delivery from a completed request alone.
 - **WHEN** the response to a code issuance is lost or delivery is indeterminate
 - **THEN** the client does not claim delivery or blindly issue a replacement and recovery reconciles the original attempt.
 
+#### Scenario: Delivery cannot be reconciled
+- **WHEN** the outcome of dispatch cannot be determined
+- **THEN** the attempt remains unresolved and a new issuance is blocked until idempotent retirement is established.
+
 #### Scenario: Challenge replaced elsewhere
 - **WHEN** another accepted issuance replaces a pending challenge
 - **THEN** the replaced challenge cannot authenticate and the client receives no disclosure of another device's activity.
@@ -62,21 +66,29 @@ new code after safe handling of the possibly authenticated session.
 - **WHEN** recovery commits but its response is lost or the host crashes
 - **THEN** repeating or reconciling recovery uses durable attempt state and cannot create an additional authenticated session.
 
+#### Scenario: Previous binding is unavailable
+- **WHEN** a new cookie or circuit cannot be securely associated with the uncertain prior generation
+- **THEN** recovery remains blocked and no client-supplied selector is accepted as proof.
+
 ### Requirement: Session lifetime and revocation
 The trusted boundary SHALL enforce a sliding 30-day inactivity limit and an
 absolute 90-day lifetime and SHALL revoke only the current device session on
 ordinary sign-out.
 
 #### Scenario: Expired session
-- **WHEN** either lifetime limit is reached
-- **THEN** access requiring authentication is denied until a new interactive sign-in.
+- **WHEN** a protected operation reaches its authorization point at or after either lifetime limit
+- **THEN** it is denied until a new interactive sign-in.
+
+#### Scenario: Deadline crosses during a transaction
+- **WHEN** a protected mutation is authorized before its deadline but might commit after it
+- **THEN** its admission and commit semantics remain closed until the owner and security review approve the documented policy.
 
 #### Scenario: Device sign-out
 - **WHEN** one device signs out
 - **THEN** its session is revoked without signing out other device sessions.
 
 #### Scenario: Operation races revocation
-- **WHEN** revocation or expiry takes effect before a protected mutation's authorization commit
+- **WHEN** revocation or expiry takes effect before a protected mutation's authorization point
 - **THEN** that mutation cannot commit under the revoked or expired session.
 
 #### Scenario: Renewal or authority is uncertain

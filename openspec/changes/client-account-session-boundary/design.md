@@ -30,6 +30,21 @@ Fusion's `AuthEndpoints.SignOut` signs out an ASP.NET authentication scheme;
 it is not evidence that the desired Fusion session and races are revoked.
 None of these primitives alone proves a trusted boundary.
 
+Read-only inspection at that commit: Fusion's `DbOperationScope<TDbContext>`
+rejects a different scope type or shard and enrolls contexts in its master
+connection and transaction. Its outermost provider commits or disposes and
+rolls back; retry and in-doubt commit verification can persist operation or
+event data. `DbAuthService.Backend.SignIn` resolves a shard and requests an
+operation context. Current Users confirmation performs an independent
+preliminary read, then uses a `UsersDbContext` operation context, locks or
+updates the account first, consumes the challenge, gets the session and calls
+nested `AuthBackend_SignIn`. Issuance separately commits before cache/mail.
+`ChallengeId` is a concurrency token in a challenge keyed by session digest
+and purpose; confirmation deletes the challenge, so it is not a durable
+recovery record. Memes uses a distinct `MemesDbContext`. These observations
+suggest a possible Users-only path, not demonstrated shared transaction,
+shard, lock order, rollback, nested retry or journal safety.
+
 ## Goals / Non-Goals
 
 **Goals:** Define a reviewable outcome model and fail-closed Web boundary,
@@ -106,6 +121,31 @@ deployment. This plan alone does not authorize implementation.
    flow. A crash before commit rolls back; a crash after commit is reconciled
    from durable state. Unavailable or inconsistent state blocks recovery.
 
+   Proposed lock order for existing-account flows: account row, then
+   attempt/challenge rows in deterministic key order, then session generation.
+   Initial registration and paths without an account need a separately
+   reviewed compatible order. The preliminary read is only a hint: revalidate
+   ownership, generation, purpose and state under the locks. Avoid a recovery
+   path that locks the generation first and later requests the account lock.
+   Attempt, retirement and nested sign-in must actually participate in one
+   `UsersDbContext` operation scope and shard, or an independently reviewed
+   equivalent; prove enlistment, rollback, nested retries and in-doubt commit
+   behavior. Calling Commander within a handler does not itself prove that
+   condition. Fusion operation/event journal paths need secret review.
+
+   Locate the prior generation only through a still-valid server-bound context
+   whose association with the durable attempt was established before issuance;
+   the client cannot select an arbitrary session or attempt. A changed cookie,
+   lost circuit binding or missing/ambiguous record is not proof of that
+   association. No safe cross-cookie recovery selector is selected: remain
+   blocked if the old binding cannot be proven, including after middleware
+   creates a fresh session. An alternative needs separately reviewed binding,
+   not an opaque bearer selector. Tombstones persist until delayed commands,
+   retries, commit verification and reconnections are provably unable to
+   refer to them; no finite duration is approved until those bounds and
+   crash/failover behavior are demonstrated. Without a safe bound, do not
+   garbage-collect them or enable the feature.
+
    Start/issuance also needs an operation identity persisted before side
    effects: a lost response must reconcile the same attempt, not blindly
    reissue or claim delivery. Persist no raw password or code in that record.
@@ -115,7 +155,11 @@ deployment. This plan alone does not authorize implementation.
    outcome and never authorizes or asserts which other device acted. Map the
    two internal confirmation purposes server-side; do not silently try both.
    Delivery and partial failure after a committed challenge remain unknown
-   until a reviewed reconciliation design handles them.
+   until a reviewed reconciliation design handles them. If mail dispatch
+   cannot be reconciled, remain unresolved without claiming delivery; before
+   any new issuance, idempotently retire the original attempt and prove
+   retirement under the same fencing rules. Do not retain a password or code
+   merely to make replay possible.
 
 4. **Authoritative time and revocation.** Enforce inactivity from the last
    qualifying server activity and a fixed absolute deadline from authenticated
@@ -125,8 +169,8 @@ deployment. This plan alone does not authorize implementation.
    implementation. Candidate policy for review: use the durable database
    authoritative current time read after acquiring the session serialization
    lock (not a transaction-start timestamp that can be stale), set the
-   immutable absolute start at the
-   first successful authentication commit for that session generation, and
+   candidate immutable absolute start at the final pre-commit authorization
+   check for the first successful authentication of that generation, and
    count only successfully authorized user-initiated protected operations as
    activity; polling, reconnect, failed requests and renewal do not count.
    No grace period extends either deadline. Clock health and database failover
@@ -137,10 +181,21 @@ deployment. This plan alone does not authorize implementation.
    sign-out revokes only the currently bound device session and clears relevant
    client state; a lost response is not proof of revocation. A protected
    mutation, renewal, expiry and revoke share a durable session-generation
-   check and serialization point: if revoke or expiry wins, the later mutation
-   cannot commit; if a mutation commits first, revocation blocks later commits.
+   check and serialization point: if revoke wins before the checked mutation,
+   the later mutation cannot commit; if a mutation commits first, revocation
+   blocks later commits. The candidate deadline rule checks current trusted
+   time after locks immediately before authorizing the final durable mutation:
+   if at or past a deadline, deny; a transaction admitted before the deadline
+   can commit after it because this check is not a commit timestamp. Strict
+   commit-before-deadline cannot be claimed from such a check alone; operations
+   requiring that guarantee remain closed until demonstrated. The candidate
+   90-day origin is slightly earlier than commit, not the exact commit
+   instant; its product interpretation requires owner approval before exposure.
    For external effects that cannot share that transaction, a reviewed
    downstream fencing protocol is required or the operation remains closed.
+   In particular the distinct MemesDbContext is not covered by a Users
+   operation scope: each protected operation needs its own proven end-to-end
+   enforcement, and one without it stays unavailable.
    No check at circuit establishment alone or stale cached result is sufficient.
    Alternative: cookie expiration or client timer alone; rejected because
    neither enforces server authorization or the absolute cap.
@@ -186,9 +241,12 @@ Users remain the fallback; rollback must not reopen an obsolete boundary.
 
 ## Open Questions
 
-- Verify whether the proposed durable record, same-transaction ordering and
-  database clock can be implemented with current Fusion/Users persistence;
-  select an alternative or keep the boundary closed if they cannot.
+- Prove Users-only shared context/shard, account-first ordering, nested
+  transaction rollback and replay/journal semantics; select an alternative
+  or keep the boundary closed if they cannot be demonstrated.
+- Decide with the owner whether a conservative pre-commit 90-day origin and
+  admission-before-deadline, potentially commit-after-deadline semantics
+  satisfy the selected policy; strict commit-time enforcement is not proven.
 - Review qualifying activity, clock-health handling, no-grace policy and
   concurrent multi-host renewal against the owner's 30/90 requirements.
 - Review external error granularity, privacy, throttling and mail delivery.
