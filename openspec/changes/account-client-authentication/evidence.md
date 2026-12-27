@@ -46,9 +46,11 @@
 - An initial manual-host misconfiguration left the forms noninteractive: a
   submission used the browser's default GET and navigated to a URL containing
   a query. Only empty synthetic inputs were submitted in that observation.
-  The POST fallback in `0a8c32d` prevents values being placed in that URL, but
-  a future host must still guard against fallback submission and credential
-  processing when interactivity is unavailable.
+  The current inputs have no HTML `name` attributes; this observation did not
+  demonstrate that the browser transmitted their values. The POST fallback in
+  `0a8c32d` avoids placing form fields in the URL, but a future host must still
+  guard against fallback submission and credential processing when
+  interactivity is unavailable, including if input markup later changes.
 - The initial temporary-host startup selected the user-profile data-protection
   repository before isolation was configured. No key write there appeared in
   the observed log, but reads or writes there cannot be ruled out. Subsequent
