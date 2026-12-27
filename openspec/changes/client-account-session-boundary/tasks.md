@@ -54,6 +54,18 @@
   operation nor the adapter was exercised against a real backend; attempt
   limits, concurrent confirmations and cross-host behavior remain unverified.
 
+- [x] 0.5 Distinguish consumption of the final code attempt from a rejection
+  with attempts remaining, map the typed exhaustion outcome and stop retry in
+  the closed UI; build ServerHost and inspect the synthetic UI without running
+  tests or shared services. Concurrent and transactional behavior is not
+  proven by a build.
+
+  Evidence: ServerHost build succeeded with zero warnings and errors. A
+  loopback-only browser host with synthetic callbacks displayed the exhausted
+  message and removed the confirmation form; no backend was connected. The
+  two conditional database updates, exception propagation and concurrent
+  behavior have not been executed against PostgreSQL. No tests were run.
+
 ## 1. Decisions and review gates
 
 - [ ] 1.1 Obtain independent security review of the proposed result mapping,

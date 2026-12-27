@@ -45,15 +45,20 @@ operation, no durable recovery or 30/90 enforcement; the mail sender is
 still a stub. Its actual Users/Fusion interaction is unverified.
 
 For the closed dev flow, a `ConfirmationCodeRejectedException` distinguishes
-one narrow mismatch path: the separate failed-attempt decrement completed and
-affected one active challenge. It derives from the existing
+one narrow mismatch path: the independent failed-attempt decrement completed
+on an active challenge with more than one attempt at that update. A separate
+`ConfirmationAttemptsExhaustedException` identifies an update from one
+remaining attempt to zero. Both derive from the existing
 `InvalidOperationException` type to preserve command and service signatures.
-The adapter maps only this type to `Rejected` and keeps the current form
-usable; all other exceptions and uncertain outcomes remain unknown and lock
-the local flow. An update affecting no row is not a definite rejection. This
-does not prove that no concurrent operation authenticated the session, that
-attempts remain, or that the challenge has not since been replaced. No
-exception text is used for classification.
+The adapter maps the first to `Rejected` and the second to `AttemptsExhausted`;
+all other exceptions and uncertain outcomes remain unknown. If neither
+conditional update affects a row, the result is unknown. These independent
+statements do not prove that no concurrent operation authenticated the
+session, that attempts remain by the time the result arrives, or that the
+challenge has not since been replaced. Exhaustion stops this component
+instance and explains that a new sign-in and code are required; the actual
+safe recovery mechanism is not yet implemented. No exception text is used
+for classification.
 
 The centrally pinned Fusion 16.2.45 tag resolves to source commit
 `ee2af59fc5a09473bbedf244d53e36e46f5ae8c9` in the local official checkout.
@@ -101,7 +106,7 @@ deployment. The closed dev flow does not itself authorize public exposure.
 1. **Outcome contract, not callback completion.** A future client-facing
    adapter returns a closed tagged result: `AwaitingCode` (opaque attempt
    state owned by the trusted boundary, no delivery claim), `Rejected`,
-   `RetryLater`, `Confirmed`, or `Unknown`. Confirmation purpose remains
+   `RetryLater`, `Confirmed`, `AttemptsExhausted`, or `Unknown`. Confirmation purpose remains
    server-side and is never selected by a caller-provided enum. `Confirmed`
    requires a verified committed operation and authoritative current-session
    observation; a mere successful transport or local callback is not enough.

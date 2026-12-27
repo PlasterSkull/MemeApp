@@ -7,4 +7,5 @@ public enum AccountInteractionOutcome
     Rejected = 2,
     RetryLater = 3,
     Confirmed = 4,
+    AttemptsExhausted = 5,
 }

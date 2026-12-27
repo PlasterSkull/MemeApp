@@ -4,6 +4,10 @@
 {
     <p role="alert">Результат действия неизвестен. Для продолжения потребуется новый вход с паролем и новым кодом. Безопасное восстановление пока недоступно.</p>
 }
+else if (_attemptsExhausted)
+{
+    <p role="alert">Попытки ввода кода исчерпаны. Потребуется новый вход с паролем и новым кодом. Безопасное восстановление пока недоступно.</p>
+}
 else if (_completed)
 {
     <p role="status">Подтверждение обработано. Состояние входа определяется приложением.</p>
@@ -37,6 +41,7 @@ else
     private bool _awaitingCode;
     private bool _completed;
     private bool _blocked;
+    private bool _attemptsExhausted;
     private bool _busy;
     private string? _message;
     private string? _status;
@@ -101,7 +106,7 @@ else
 
     private async Task RunAsync(Func<Task<AccountInteractionOutcome>> callback, bool isConfirmation)
     {
-        if (_busy || _blocked || _completed)
+        if (_busy || _blocked || _attemptsExhausted || _completed)
         {
             return;
         }
@@ -127,6 +132,9 @@ else
                     break;
                 case AccountInteractionOutcome.Confirmed when isConfirmation:
                     _completed = true;
+                    break;
+                case AccountInteractionOutcome.AttemptsExhausted when isConfirmation:
+                    _attemptsExhausted = true;
                     break;
                 default:
                     _blocked = true;

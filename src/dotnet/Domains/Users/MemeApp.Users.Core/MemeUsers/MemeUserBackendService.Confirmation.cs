@@ -67,6 +67,7 @@ internal partial class MemeUserBackendService
             // Independent statement: rejecting the command must not roll back a spent guess.
             var updatedAttempts = await readContext.ConfirmationChallenges
                 .Where(ActiveAttempt(attempt))
+                .Where(challenge => challenge.AttemptsLeft > 1)
                 .ExecuteUpdateAsync(
                     update => update.SetProperty(
                         challenge => challenge.AttemptsLeft,
@@ -76,6 +77,18 @@ internal partial class MemeUserBackendService
             if (updatedAttempts == 1)
             {
                 throw new ConfirmationCodeRejectedException();
+            }
+
+            var exhaustedAttempts = await readContext.ConfirmationChallenges
+                .Where(ActiveAttempt(attempt))
+                .Where(challenge => challenge.AttemptsLeft == 1)
+                .ExecuteUpdateAsync(
+                    update => update.SetProperty(challenge => challenge.AttemptsLeft, 0),
+                    cancellationToken)
+                .ConfigureAwait(false);
+            if (exhaustedAttempts == 1)
+            {
+                throw new ConfirmationAttemptsExhaustedException();
             }
 
             throw InvalidConfirmation();

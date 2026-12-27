@@ -33,8 +33,12 @@ success or delivery from a completed request alone.
 - **THEN** the replaced challenge cannot authenticate and the client receives no disclosure of another device's activity.
 
 #### Scenario: Definite code rejection
-- **WHEN** a confirmation code is rejected and the trusted operation establishes that its failed attempt was recorded
+- **WHEN** a confirmation code is rejected and the trusted operation establishes that its failed attempt was recorded with attempts remaining at that update
 - **THEN** the client presents a rejection and can accept another code without claiming authentication.
+
+#### Scenario: Final code attempt
+- **WHEN** a confirmation code is rejected and its recorded decrement consumes the final attempt
+- **THEN** the client stops offering confirmation for that attempt and explains that a new sign-in and code are needed.
 
 #### Scenario: Indeterminate confirmation failure
 - **WHEN** a confirmation failure cannot be distinguished from an unknown outcome

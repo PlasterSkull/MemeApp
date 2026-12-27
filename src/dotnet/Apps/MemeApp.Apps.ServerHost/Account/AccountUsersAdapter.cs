@@ -112,6 +112,10 @@ internal sealed class AccountUsersAdapter(
             _blocked = false;
             return AccountInteractionOutcome.Rejected;
         }
+        catch (ConfirmationAttemptsExhaustedException)
+        {
+            return AccountInteractionOutcome.AttemptsExhausted;
+        }
 
         var info = await auth
             .GetAuthInfo(session)
