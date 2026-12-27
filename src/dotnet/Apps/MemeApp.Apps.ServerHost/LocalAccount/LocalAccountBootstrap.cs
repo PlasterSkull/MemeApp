@@ -3,6 +3,7 @@ using System.Xml.Linq;
 using ActualLab.Fusion;
 using ActualLab.Fusion.Blazor;
 using ActualLab.Fusion.Server;
+using ActualLab.Rpc.Server;
 using MemeApp.Common.HostModule;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.DataProtection.Repositories;
@@ -65,9 +66,11 @@ internal static class LocalAccountBootstrap
 
         var app = builder.Build();
         await modules.ExecutePostActionsAsync(app.Services).ConfigureAwait(false);
+        app.UseWebSockets();
         app.UseFusionSession();
         app.UseAntiforgery();
         app.MapStaticAssets();
+        app.MapRpcWebSocketServer();
         app.MapRazorComponents<LocalAccountRoot>().AddInteractiveServerRenderMode();
         await app.StartAsync().ConfigureAwait(false);
         foreach (var address in app.Urls)

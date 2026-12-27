@@ -303,6 +303,36 @@
   and associated temporary files remain; detailed inventory is recorded in
   the preceding PR evidence and Git history.
 
+  Native development follow-up: the owner selected a server-created native
+  Fusion session retained by the client, following the Actual Chat model.
+  The opt-in loopback ServerHost exposes a Fusion RPC session service; it
+  creates a session on the server and sets it up with the existing Fusion
+  auth service, or validates a previously supplied session and replaces it
+  if absent or forcibly signed out. A MAUI debug configuration accepts an
+  explicit loopback endpoint, stores the returned session in SecureStorage,
+  and initializes its scoped Fusion resolver before reporting the local
+  session status. It is not a browser login or an authenticated account.
+  Errors do not clear all secure storage. Android device-to-host networking,
+  native logout, 30/90 and browser handoff are not implemented here.
+
+  On new network-none PostgreSQL and Valkey, a loopback .NET RPC client
+  observed a server-created session validate unchanged and a synthetic
+  unknown session replaced. A Windows MAUI instance using an isolated
+  WebView data directory displayed the local-session status; after restarting
+  that application with the same storage and server, the status returned and
+  the synthetic server's session count did not increase. This is one local
+  observation, not an Android, app reinstall, offline, concurrent or security
+  verification. Windows and Android MAUI and ServerHost builds succeeded
+  without warnings in the working tree; no tests ran.
+
+  Additional retained resources: stopped network-none containers
+  `ma44iso-6fa0b086e192-pg` and `ma44iso-6fa0b086e192-cache`, volume
+  `05ea95c565178bff8e2e5da062cbf115e1ddbdd2952a38f82e54228ac7e9e516`,
+  temporary paths prefixed `ma44iso-6fa0b086e192`, `ma44-native-win-6fa0`
+  and `ma44-native-probe-6fa0`, and local screenshots. The synthetic
+  SecureStorage entry and browser/WebView data were not removed; retained
+  artifacts can contain synthetic session or journal material.
+
 ## 1. Decisions and review gates
 
 - [ ] 1.1 Obtain independent security review of the proposed result mapping,

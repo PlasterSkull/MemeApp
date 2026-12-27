@@ -6,6 +6,7 @@ using MemeApp.Users.Contracts;
 using MemeApp.Users.Core;
 using Microsoft.AspNetCore.Components.Server.Circuits;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using ActualLab.Rpc;
 
 namespace MemeApp.Apps.ServerHost.LocalAccount;
 
@@ -35,5 +36,6 @@ public sealed class LocalAccountModule : ConfigurationModule
         context.Services.AddScoped<LocalPendingConfirmationReader>();
         context.Services.AddScoped<CircuitHandler, LocalSessionCircuitHandler>();
         context.Services.AddSingleton<LocalConfirmationTracker>();
+        context.FusionBuilder.AddService<INativeSessionService, LocalNativeSessionService>(RpcServiceMode.Server);
     }
 }

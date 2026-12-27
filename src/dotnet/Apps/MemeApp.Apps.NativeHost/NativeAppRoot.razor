@@ -1,0 +1,51 @@
+@namespace MemeApp.Apps.NativeHost
+@using ActualLab.Fusion
+@using MemeApp.Apps.UI.Core.App
+@using Microsoft.AspNetCore.Components
+@using Microsoft.Extensions.DependencyInjection
+@inject IServiceProvider Services
+
+@if (_localSessionReady)
+{
+    <p role="status">Локальная native-сессия подключена. Вход через браузер пока не подключён.</p>
+}
+else if (_localSessionFailed)
+{
+    <p role="alert">Не удалось подключить локальную native-сессию.</p>
+}
+
+<AppRouter />
+
+@code {
+    private bool _localSessionReady;
+    private bool _localSessionFailed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var manager = Services.GetService<NativeSessionManager>();
+        if (manager is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var session = await manager.AcquireAsync(CancellationToken.None);
+            var resolver = Services.GetRequiredService<ISessionResolver>();
+            if (!resolver.HasSession)
+            {
+                resolver.Session = session;
+            }
+            else if (!resolver.Session.Equals(session))
+            {
+                throw new InvalidOperationException("The native session resolver is already initialized.");
+            }
+
+            _localSessionReady = true;
+        }
+        catch (Exception)
+        {
+            _localSessionFailed = true;
+        }
+    }
+}

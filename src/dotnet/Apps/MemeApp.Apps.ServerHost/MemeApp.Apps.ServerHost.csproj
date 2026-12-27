@@ -5,6 +5,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="ActualLab.Generators" PrivateAssets="all" />
     <PackageReference Include="ActualLab.Fusion.Blazor" />
   </ItemGroup>
 
