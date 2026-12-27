@@ -211,5 +211,16 @@ internal partial class MemeUserBackendService
         {
             throw InvalidConfirmation();
         }
+        var localAdmission = _localAdmissions.SingleOrDefault();
+        if (localAdmission is not null)
+        {
+            await localAdmission
+                .InitializeAsync(
+                    dbContext,
+                    session,
+                    attempt.UserId,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
     }
 }

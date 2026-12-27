@@ -2,9 +2,12 @@
 @using ActualLab.Fusion.Authentication
 @using ActualLab.Fusion.Blazor
 @using Microsoft.AspNetCore.Components
+@using MemeApp.Apps.ServerHost.LocalAccount
+@using MemeApp.Users.Core
 @inherits ComputedStateComponent<SessionAuthInfo?>
 @inject ISessionResolver SessionResolver
 @inject IAuth Auth
+@inject IServiceProvider ServiceProvider
 
 @{
     var isInitial = State.IsInitial(out var authInfo, out var error);
@@ -19,8 +22,19 @@ else if (error is not null)
 }
 else if (authInfo?.IsAuthenticated() == true)
 {
-    <p role="status">В текущей сессии обнаружен вход. Это не подтверждает другую попытку входа или переключение аккаунта.</p>
-    <p>Идентификатор текущего аккаунта: @authInfo.UserId</p>
+    @if (ServiceProvider.GetService<LocalSessionAdmission>() is not null)
+    {
+        <p role="status">Fusion обнаружил учётную запись; срок локальной сессии проверяется отдельно при запросе профиля.</p>
+        @if (!LocalProfileSuppressed)
+        {
+            <LocalAccountProfile @key="LocalProfileGeneration" @ref="_localProfile" />
+        }
+    }
+    else
+    {
+        <p role="status">В текущей сессии обнаружен вход. Это не подтверждает другую попытку входа или переключение аккаунта.</p>
+        <p>Идентификатор текущего аккаунта: @authInfo.UserId</p>
+    }
 }
 else
 {
@@ -29,6 +43,12 @@ else
 
 @code {
     [Parameter] public Func<string, bool>? RegistrationEmailAllowed { get; set; }
+    [Parameter] public bool LocalProfileSuppressed { get; set; }
+    [Parameter] public int LocalProfileGeneration { get; set; }
+
+    private LocalAccountProfile? _localProfile;
+
+    public void SuppressLocalProfile() => _localProfile?.Suppress();
 
     protected override async Task<SessionAuthInfo?> ComputeState(CancellationToken cancellationToken)
     {

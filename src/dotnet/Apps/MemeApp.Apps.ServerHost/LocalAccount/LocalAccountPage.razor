@@ -9,6 +9,7 @@
 @inject ICommander Commander
 @inject LocalConfirmationTracker Tracker
 @inject LocalPendingConfirmationReader PendingReader
+@inject LocalSessionAdmission SessionAdmission
 
 <h1>Локальная разработка аккаунтов</h1>
 <p>Только изолированные данные и адреса example.invalid. Это не production-вход.</p>
@@ -16,7 +17,10 @@
 
 @if (SessionResolver.HasSession)
 {
-    <AccountUsersHost RegistrationEmailAllowed="LocalSyntheticEmail.IsAllowed" />
+    <AccountUsersHost @ref="_accountHost"
+                      RegistrationEmailAllowed="LocalSyntheticEmail.IsAllowed"
+                      LocalProfileSuppressed="_signingOut"
+                      LocalProfileGeneration="_profileGeneration" />
 }
 else
 {
@@ -32,6 +36,8 @@ else
 @code {
     private bool _signingOut;
     private bool _signOutFailed;
+    private int _profileGeneration;
+    private AccountUsersHost? _accountHost;
 
     private async Task SignOutAsync()
     {
@@ -42,6 +48,8 @@ else
 
         _signingOut = true;
         _signOutFailed = false;
+        _profileGeneration++;
+        _accountHost?.SuppressLocalProfile();
         try
         {
             var session = await SessionResolver.GetSession();
@@ -51,6 +59,7 @@ else
                 Tracker.Retire(challenge.ChallengeId);
             }
 
+            await SessionAdmission.RevokeAsync(session, CancellationToken.None);
             await Commander.Call(new Auth_SignOut(session));
         }
         catch (Exception)

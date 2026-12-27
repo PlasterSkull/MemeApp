@@ -11,7 +11,8 @@ internal partial class MemeUserBackendService(
     IMailSender _mailSender,
     IConfirmationCodeGenerator _codeGenerator,
     IPasswordHasher<DbMemeUser> _passwordHasher,
-    IDbSessionInfoRepo<UsersDbContext, DbSessionInfo, long> _sessions)
+    IDbSessionInfoRepo<UsersDbContext, DbSessionInfo, long> _sessions,
+    IEnumerable<LocalSessionAdmission> _localAdmissions)
     : DbServiceBase<UsersDbContext>(_serviceProvider)
     , IMemeUserBackendService
 {
