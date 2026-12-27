@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Linq.Expressions;
 using System.Security.Cryptography;
 using System.Text;
@@ -23,16 +22,12 @@ internal partial class MemeUserBackendService
         DbMemeUserConfirmationChallenge challenge,
         CancellationToken cancellationToken)
     {
-        var digits = RandomNumberGenerator
-            .GetInt32(10_000)
-            .ToString("D4", CultureInfo.InvariantCulture);
-        var code = ConfirmationCode.New(digits);
+        var code = _codeGenerator.Generate();
         // A failed delivery must not activate a code. A cache outage leaves the attempt unusable.
         await _mailSender
             .SendCodeAsync(
                 email,
                 code,
-                challenge.ChallengeId,
                 cancellationToken)
             .ConfigureAwait(false);
         await _cache
@@ -41,9 +36,6 @@ internal partial class MemeUserBackendService
                 ComputeVerifier(code),
                 _codeLifetime,
                 cancellationToken)
-            .ConfigureAwait(false);
-        await _mailSender
-            .MarkCodeReadyAsync(challenge.ChallengeId, cancellationToken)
             .ConfigureAwait(false);
     }
 

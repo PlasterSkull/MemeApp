@@ -7,6 +7,24 @@ needed before the shared client can expose authentication.
 
 ## ADDED Requirements
 
+### Requirement: Explicit local development confirmation code
+The explicitly enabled isolated local account composition SHALL use one
+preconfigured development confirmation code, while ordinary and production
+compositions SHALL use random confirmation codes. The fixed code SHALL NOT
+be treated as a production security control.
+
+#### Scenario: Explicit local development mode
+- **WHEN** the local account composition is explicitly enabled in Development with a valid configured code
+- **THEN** it uses that configured code for its confirmation issuances.
+
+#### Scenario: Ordinary or production composition
+- **WHEN** the local account composition is not enabled
+- **THEN** the Users module uses its random confirmation-code generator.
+
+#### Scenario: Local mode selected with production environment
+- **WHEN** local account mode is selected but the process environment is not explicitly Development
+- **THEN** the local composition refuses to start.
+
 ### Requirement: Explicit account outcomes
 The client SHALL distinguish pending confirmation, rejection, temporary
 unavailability, confirmed completion and unknown outcome without inferring

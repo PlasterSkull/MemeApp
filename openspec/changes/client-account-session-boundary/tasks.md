@@ -67,7 +67,7 @@
   behavior have not been executed against PostgreSQL. No tests were run.
 
 - [ ] 0.6 Prepare an opt-in local ServerHost composition for Users/Fusion,
-  with an in-memory synthetic mailbox and a circuit-scoped session candidate.
+  with a fixed local development code and a circuit-scoped session candidate.
 
   Earlier partial evidence: the separate experimental Web SDK host and linked sources
   have been replaced by an explicit `MEMEAPP_LOCAL_ACCOUNT_MODE=1` composition
@@ -224,6 +224,42 @@
   contain sensitive synthetic account or journal material and were not
   deleted; the host and relay were stopped and earlier resources were left
   untouched.
+
+  Fixed-code local follow-up: the owner chose one predetermined code for the
+  local dev flow. The opt-in bootstrap requires an explicitly Development
+  process environment, `MEMEAPP_LOCAL_ACCOUNT_MODE=1`, isolated connection
+  settings and a valid four-digit `MEMEAPP_DEV_CONFIRMATION_CODE`. Users
+  normally uses the random generator; the local module alone replaces it.
+  The value is supplied by the developer, not committed or printed. The
+  former in-memory mailbox and its display were removed, the no-delivery mail
+  stub and original contract restored, and a smaller in-memory tracker keeps
+  local in-flight and sign-out coordination without storing codes. It remains
+  volatile and is not durable fencing; the fixed code is not a production
+  security control. Changing the configured value across a restart can leave
+  an existing challenge with a different verifier.
+
+  Manual evidence: a Production process with the local flag refused startup
+  before dependencies were contacted. With newly created isolated network-none
+  PostgreSQL and Valkey and one synthetic configured code, registration
+  accepted the configured code after one definite incorrect attempt and a
+  reload, and a subsequent interactive sign-in accepted the same configured
+  value. On separate synthetic registrations, an artificially expired
+  challenge did not sign in, and an artificially reduced final attempt
+  produced exhaustion on a wrong code. These observations do not verify
+  production generator behavior at runtime, all five natural attempts,
+  concurrency, reliable mail, session security, journal confidentiality or
+  30/90 policy; no tests were run. The temporary generator initially failed
+  under Windows PowerShell before starting the host and was replaced by a
+  synthetic-only value source for the manual run.
+
+  Additional retained resources: stopped network-none containers
+  `ma44iso-c5ad0cdb603e-pg` and `ma44iso-c5ad0cdb603e-cache`, Docker volume
+  `6cdd87d4226c64535fa207faa1e7735cb9edcebd31346cafaed889b66c302064`,
+  isolated Orca profile `0c76aef5-6be1-48d6-b8b4-257ec6ad2d9a`, temporary
+  relay and host manifests and outputs. A stopped loopback-only in-memory
+  handoff process transported only the synthetic configured value without
+  printing it. These artifacts may contain sensitive synthetic or journal
+  material and were not deleted; earlier resources remain untouched.
 
   Ambiguous local pending follow-up: the reader can return both active
   purposes; a freshly initiated flow uses the purpose returned by Users, while

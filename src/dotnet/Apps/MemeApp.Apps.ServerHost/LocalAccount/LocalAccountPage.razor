@@ -7,15 +7,16 @@
 @using Microsoft.AspNetCore.Components.Web
 @inject ISessionResolver SessionResolver
 @inject ICommander Commander
-@inject LocalMailbox Mailbox
+@inject LocalConfirmationTracker Tracker
 @inject LocalPendingConfirmationReader PendingReader
 
 <h1>Локальная разработка аккаунтов</h1>
 <p>Только изолированные данные и адреса example.invalid. Это не production-вход.</p>
+<p>Для подтверждения используйте заранее заданный локальный код из конфигурации запуска.</p>
 
 @if (SessionResolver.HasSession)
 {
-    <AccountUsersHost RegistrationEmailAllowed="LocalMailbox.IsSyntheticAddress" />
+    <AccountUsersHost RegistrationEmailAllowed="LocalSyntheticEmail.IsAllowed" />
 }
 else
 {
@@ -28,10 +29,7 @@ else
     <p role="alert">Не удалось подтвердить локальный выход.</p>
 }
 
-<LocalMailboxContext @ref="_mailboxContext" />
-
 @code {
-    private LocalMailboxContext? _mailboxContext;
     private bool _signingOut;
     private bool _signOutFailed;
 
@@ -44,14 +42,13 @@ else
 
         _signingOut = true;
         _signOutFailed = false;
-        _mailboxContext?.Clear();
         try
         {
             var session = await SessionResolver.GetSession();
             var pending = await PendingReader.GetAllAsync(session);
             foreach (var challenge in pending)
             {
-                Mailbox.Suppress(challenge.ChallengeId);
+                Tracker.Retire(challenge.ChallengeId);
             }
 
             await Commander.Call(new Auth_SignOut(session));

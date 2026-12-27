@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.DataProtection.Repositories;
 using Npgsql;
 using StackExchange.Redis;
+using MemeApp.Users.Contracts;
 
 namespace MemeApp.Apps.ServerHost.LocalAccount;
 
@@ -15,11 +16,22 @@ internal static class LocalAccountBootstrap
 {
     public static async Task RunAsync()
     {
+        var dotnetEnvironment = Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT");
+        var aspnetEnvironment = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT");
+        if ((!IsDevelopment(dotnetEnvironment) && !IsDevelopment(aspnetEnvironment)) ||
+            (dotnetEnvironment is not null && !IsDevelopment(dotnetEnvironment)) ||
+            (aspnetEnvironment is not null && !IsDevelopment(aspnetEnvironment)))
+        {
+            throw new InvalidOperationException("Explicit Development environment is required for local accounts.");
+        }
+
         var usersConnection = Environment.GetEnvironmentVariable("MEMEAPP_DEV_USERS_CONNECTION");
         var cacheConnection = Environment.GetEnvironmentVariable("MEMEAPP_DEV_CACHE_CONNECTION");
-        if (!IsLocalUsersConnection(usersConnection) || !IsLocalCacheConnection(cacheConnection))
+        var fixedCode = Environment.GetEnvironmentVariable("MEMEAPP_DEV_CONFIRMATION_CODE");
+        if (!IsLocalUsersConnection(usersConnection) || !IsLocalCacheConnection(cacheConnection) ||
+            !ConfirmationCode.Validate(fixedCode))
         {
-            throw new InvalidOperationException("Explicit local development database and cache settings are required.");
+            throw new InvalidOperationException("Explicit local development settings and a valid fixed code are required.");
         }
 
         var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions
@@ -32,6 +44,7 @@ internal static class LocalAccountBootstrap
         {
             ["ConnectionStrings:users"] = usersConnection,
             ["ConnectionStrings:cache"] = cacheConnection,
+            ["LocalAccount:FixedConfirmationCode"] = fixedCode,
         });
         builder.Logging.ClearProviders();
         builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
@@ -64,6 +77,9 @@ internal static class LocalAccountBootstrap
 
         await app.WaitForShutdownAsync().ConfigureAwait(false);
     }
+
+    private static bool IsDevelopment(string? environment) =>
+        string.Equals(environment, Environments.Development, StringComparison.OrdinalIgnoreCase);
 
     private static bool IsLocalUsersConnection(string? connectionString)
     {

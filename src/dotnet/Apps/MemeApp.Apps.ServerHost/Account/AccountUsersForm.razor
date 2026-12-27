@@ -52,7 +52,7 @@ else
     private bool _restoreFailed;
     private bool _restored;
     private LocalPendingConfirmationReader? _pendingReader;
-    private LocalMailbox? _mailbox;
+    private LocalConfirmationTracker? _tracker;
     private List<LocalPendingConfirmation> _restoreChoices = [];
 
     [Parameter] public Func<string, bool>? RegistrationEmailAllowed { get; set; }
@@ -61,19 +61,16 @@ else
     {
         _adapter = new AccountUsersAdapter(Commander, SessionResolver, Auth);
         _pendingReader = Services.GetService<LocalPendingConfirmationReader>();
-        _mailbox = Services.GetService<LocalMailbox>();
+        _tracker = Services.GetService<LocalConfirmationTracker>();
         try
         {
-            if (_pendingReader is not null && _mailbox is not null && SessionResolver.HasSession)
+            if (_pendingReader is not null && _tracker is not null && SessionResolver.HasSession)
             {
                 var session = await SessionResolver.GetSession();
                 var candidates = await _pendingReader.GetAllAsync(session);
                 _restoreChoices = candidates
-                    .Where(pending => _mailbox.TryGetCode(
-                        pending.Address,
-                        pending.ChallengeId,
-                        pending.ExpiresAt,
-                        out _))
+                    .Where(pending => LocalSyntheticEmail.IsAllowed(pending.Address) &&
+                        _tracker.IsAvailable(pending.ChallengeId, pending.ExpiresAt))
                     .ToList();
                 if (_restoreChoices.Count == 1)
                 {
@@ -94,7 +91,7 @@ else
 
     private async Task RestoreChoiceAsync(LocalPendingConfirmation choice)
     {
-        if (_restoring || _pendingReader is null || _mailbox is null)
+        if (_restoring || _pendingReader is null || _tracker is null)
         {
             return;
         }
@@ -105,7 +102,8 @@ else
             var session = await SessionResolver.GetSession();
             var current = await _pendingReader.GetAsync(session, choice.IsSignUp);
             if (current?.ChallengeId != choice.ChallengeId ||
-                !_mailbox.TryGetCode(current.Address, current.ChallengeId, current.ExpiresAt, out _))
+                !LocalSyntheticEmail.IsAllowed(current.Address) ||
+                !_tracker.IsAvailable(current.ChallengeId, current.ExpiresAt))
             {
                 _restoreFailed = true;
                 return;
@@ -127,7 +125,7 @@ else
 
     private async Task<AccountInteractionOutcome> ConfirmAsync(string code)
     {
-        if (_pendingReader is null || _mailbox is null)
+        if (_pendingReader is null || _tracker is null)
         {
             return await _adapter.ConfirmAsync(code);
         }
@@ -141,7 +139,8 @@ else
         var pending = await _pendingReader.GetAsync(session, isSignUp);
         if (pending is null ||
             (_adapter.RestoredChallengeId is Guid restoredId && pending.ChallengeId != restoredId) ||
-            !_mailbox.TrySuppress(pending.Address, pending.ChallengeId, pending.ExpiresAt, out var lease))
+            !LocalSyntheticEmail.IsAllowed(pending.Address) ||
+            !_tracker.TryAcquire(pending.ChallengeId, pending.ExpiresAt, out var lease))
         {
             return AccountInteractionOutcome.Unknown;
         }
@@ -149,7 +148,7 @@ else
         var outcome = await _adapter.ConfirmAsync(code, _pendingReader);
         if (outcome == AccountInteractionOutcome.Rejected)
         {
-            _mailbox.Allow(pending.ChallengeId, lease);
+            _tracker.ReleaseRejected(pending.ChallengeId, lease);
         }
 
         return outcome;

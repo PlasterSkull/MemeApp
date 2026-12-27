@@ -58,21 +58,31 @@ when signed-in state transitions back to anonymous. Cached `IAuth` and
 invalidation are not proof of authoritative freshness, race-free authorization,
 cross-process revocation or correct policy enforcement.
 
-The local mailbox recovery path matches a synthetic recipient and real
-challenge ID against unexpired pending rows for the scoped session. When
-multiple locally available challenges exist, the user selects the purpose and
-address, and the choice is rechecked before it is restored; a newly initiated
-operation uses the purpose returned by Users. The mail contract carries the
-challenge ID and the sender receives
-a readiness signal after the cache write; this distinguishes a staged local
-message from a cache write that completed, not successful delivery. A local
-in-memory suppression prevents the same observed challenge from being restored
+The owner selected one preconfigured fixed code for the explicitly enabled
+local Development composition. Users normally registers a random generator;
+only the local module replaces it with a generator whose value comes from the
+required `MEMEAPP_DEV_CONFIRMATION_CODE` process environment variable. The
+bootstrap also requires `MEMEAPP_LOCAL_ACCOUNT_MODE=1` and an explicitly
+Development process environment, and rejects a conflicting environment.
+The code is not committed or displayed by the application; the developer
+supplies and retains it. It is not secret authentication, production security,
+or safe for actual users. It must remain stable across local host restarts if
+pending local challenges are to be completed.
+
+The former local mailbox and its message-revision/readiness machinery have
+been removed from the current composition; the normal no-delivery mail stub
+and its original contract are reused. The local recovery path reads unexpired
+pending rows for the scoped session; when multiple synthetic challenges exist,
+the user selects the purpose and address and the choice is rechecked before
+it is restored. A newly initiated operation uses the purpose returned by
+Users. An in-memory suppression prevents the same observed challenge from being restored
 while a confirmation result is indeterminate; only a definite rejection
 releases its own in-flight lease. Local sign-out separately retires all
 observed pending challenges, so an earlier rejection cannot undo retirement.
-This is intentionally not durable recovery fencing: server restart
-loses the mailbox, the pending lookup is not atomic with the unchanged Users
-confirmation command, and cross-process and replacement races remain open.
+This is intentionally not durable recovery fencing: server restart loses the
+local tracker, the pending lookup is not atomic with the unchanged Users
+confirmation command, cache or mail failures can leave a pending row without
+a usable verifier, and cross-process and replacement races remain open.
 
 For the closed dev flow, a `ConfirmationCodeRejectedException` distinguishes
 one narrow mismatch path: the independent failed-attempt decrement completed
