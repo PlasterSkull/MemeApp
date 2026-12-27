@@ -41,6 +41,19 @@
   cached `IAuth` observation, not a proven authoritative security boundary.
   The existing mail sender is a stub and resend is not wired.
 
+- [x] 0.4 Distinguish a definite wrong-code rejection from an unknown
+  confirmation outcome while preserving the local Users command signatures.
+  Build ServerHost and inspect the typed path and remaining fail-closed paths;
+  do not change routes or run tests or shared services.
+
+  Evidence: ServerHost build succeeded with zero warnings and errors. Static
+  inspection shows that only the typed mismatch exception maps to `Rejected`;
+  update failures, no matching row and other exceptions remain unknown. In a
+  synthetic loopback browser host, a simulated rejection left the form enabled
+  and a subsequent simulated confirmation advanced the UI. Neither the Users
+  operation nor the adapter was exercised against a real backend; attempt
+  limits, concurrent confirmations and cross-host behavior remain unverified.
+
 ## 1. Decisions and review gates
 
 - [ ] 1.1 Obtain independent security review of the proposed result mapping,

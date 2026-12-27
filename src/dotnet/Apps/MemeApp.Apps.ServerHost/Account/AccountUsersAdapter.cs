@@ -92,17 +92,25 @@ internal sealed class AccountUsersAdapter(
 
         _blocked = true;
         var confirmationCode = ConfirmationCode.New(code);
-        if (_purpose == ConfirmationPurpose.SignUp)
+        try
         {
-            await commander
-                .Call(new ConfirmSignUpCommand(session, confirmationCode))
-                .ConfigureAwait(false);
+            if (_purpose == ConfirmationPurpose.SignUp)
+            {
+                await commander
+                    .Call(new ConfirmSignUpCommand(session, confirmationCode))
+                    .ConfigureAwait(false);
+            }
+            else
+            {
+                await commander
+                    .Call(new ConfirmSignInCommand(session, confirmationCode))
+                    .ConfigureAwait(false);
+            }
         }
-        else
+        catch (ConfirmationCodeRejectedException)
         {
-            await commander
-                .Call(new ConfirmSignInCommand(session, confirmationCode))
-                .ConfigureAwait(false);
+            _blocked = false;
+            return AccountInteractionOutcome.Rejected;
         }
 
         var info = await auth

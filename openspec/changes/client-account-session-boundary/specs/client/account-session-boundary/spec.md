@@ -32,6 +32,14 @@ success or delivery from a completed request alone.
 - **WHEN** another accepted issuance replaces a pending challenge
 - **THEN** the replaced challenge cannot authenticate and the client receives no disclosure of another device's activity.
 
+#### Scenario: Definite code rejection
+- **WHEN** a confirmation code is rejected and the trusted operation establishes that its failed attempt was recorded
+- **THEN** the client presents a rejection and can accept another code without claiming authentication.
+
+#### Scenario: Indeterminate confirmation failure
+- **WHEN** a confirmation failure cannot be distinguished from an unknown outcome
+- **THEN** the client does not present it as a definite code rejection.
+
 ### Requirement: Trusted session binding
 The account boundary SHALL select and authorize the current session on the
 trusted side and SHALL NOT allow client-supplied session identity to select

@@ -65,7 +65,7 @@ internal partial class MemeUserBackendService
         if (!CryptographicOperations.FixedTimeEquals(expected, ComputeVerifier(code)))
         {
             // Independent statement: rejecting the command must not roll back a spent guess.
-            await readContext.ConfirmationChallenges
+            var updatedAttempts = await readContext.ConfirmationChallenges
                 .Where(ActiveAttempt(attempt))
                 .ExecuteUpdateAsync(
                     update => update.SetProperty(
@@ -73,6 +73,11 @@ internal partial class MemeUserBackendService
                         challenge => challenge.AttemptsLeft - 1),
                     cancellationToken)
                 .ConfigureAwait(false);
+            if (updatedAttempts == 1)
+            {
+                throw new ConfirmationCodeRejectedException();
+            }
+
             throw InvalidConfirmation();
         }
         return attempt;

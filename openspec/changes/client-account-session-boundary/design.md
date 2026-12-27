@@ -44,6 +44,17 @@ proof of authoritative freshness or security. The adapter has no resend
 operation, no durable recovery or 30/90 enforcement; the mail sender is
 still a stub. Its actual Users/Fusion interaction is unverified.
 
+For the closed dev flow, a `ConfirmationCodeRejectedException` distinguishes
+one narrow mismatch path: the separate failed-attempt decrement completed and
+affected one active challenge. It derives from the existing
+`InvalidOperationException` type to preserve command and service signatures.
+The adapter maps only this type to `Rejected` and keeps the current form
+usable; all other exceptions and uncertain outcomes remain unknown and lock
+the local flow. An update affecting no row is not a definite rejection. This
+does not prove that no concurrent operation authenticated the session, that
+attempts remain, or that the challenge has not since been replaced. No
+exception text is used for classification.
+
 The centrally pinned Fusion 16.2.45 tag resolves to source commit
 `ee2af59fc5a09473bbedf244d53e36e46f5ae8c9` in the local official checkout.
 At that commit `SessionMiddleware` reads a session cookie and sets the scoped
