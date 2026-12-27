@@ -1,5 +1,17 @@
 # Tasks
 
+## 0. Closed outcome vocabulary
+
+- [x] 0.1 Add an internal, unused client outcome vocabulary for the five
+  proposed outcomes in UI.Core, with unknown as the default; build UI.Core
+  and inspect that no host, session, network or component is connected.
+  This task does not complete or bypass any security or integration gate.
+
+  Evidence: UI.Core `dotnet build --no-restore` succeeded with zero warnings
+  and errors. A source search found the type only at its declaration. No tests
+  were added or run; no runtime behavior or unrecognized-value handling is
+  established by this unused enum.
+
 ## 1. Decisions and review gates
 
 - [ ] 1.1 Obtain independent security review of the proposed result mapping,
