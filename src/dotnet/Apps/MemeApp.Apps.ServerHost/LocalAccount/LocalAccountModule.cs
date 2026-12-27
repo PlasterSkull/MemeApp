@@ -33,7 +33,6 @@ public sealed class LocalAccountModule : ConfigurationModule
             new LocalFixedConfirmationCodeGenerator(fixedCode!)));
         context.Services.AddHttpContextAccessor();
         context.Services.AddScoped<LocalPendingConfirmationReader>();
-        context.Services.AddSingleton<LocalSessionAdmission>();
         context.Services.AddScoped<CircuitHandler, LocalSessionCircuitHandler>();
         context.Services.AddSingleton<LocalConfirmationTracker>();
     }

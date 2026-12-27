@@ -292,117 +292,16 @@
   remain, and it was not an authentication feature. These artifacts may
   contain sensitive synthetic or journal material and were not deleted.
 
-- [ ] 0.7 Develop a separately limited local 30/90 admission slice. The
-  prototype below is not a protected endpoint and does not complete 2.3.
-
-  Earlier foundation: the Users EF model contains a local generation
-  record with a session digest, subject, origin, last activity and revocation
-  flag. An unregistered admission class reads the generation and Fusion
-  session rows under database row locks, checks the subject and deadlines
-  against PostgreSQL time, and can update activity or mark its own record
-  revoked. There is no trusted generation creation or host registration,
-  no operation is wrapped, and neither a UI timer nor computed auth is an
-  authorization boundary. Ordinary Fusion sign-out does not call this
-  revocation method; its atomicity with sign-out is not established.
-  Existing databases need a deliberate schema migration before any use.
-  The ServerHost build passed; database behavior, lock ordering, clock
-  rollback, persistence and concurrent execution have not been checked.
-  This foundation is not a claim that local or production sessions enforce
-  30/90. If later integrated, only explicit admitted user actions can
-  extend activity; an admitted downstream failure could still extend it and
-  an operation already admitted could finish after logout. No protected
-  actions are covered yet.
-
-  Local follow-up: confirmed sign-up and sign-in initialize a generation
-  in the Users operation context after the database session is matched to
-  the confirmed account. The opt-in local page offers one protected user
-  action, "show local profile", which reads the session and generation
-  directly under Users database locks, checks 30/90 against database time,
-  updates activity on admission and then reads that subject's profile.
-  The local sign-out first marks that generation revoked, then invokes
-  Fusion sign-out; these are two commits, so a failed second step leaves
-  admission revoked but may leave Fusion's cached signed-in display.
-  Old sessions with no generation fail admission until another confirmed
-  sign-in; sign-out and reauthentication are needed after expiry.
-  No other endpoint or Memes operation is covered. An admitted read can
-  finish after logout, an unsuccessful downstream read can extend activity,
-  and neither cross-domain atomicity nor production readiness is claimed.
-  This does not complete strict task 2.3.
-
-  New disposable Users databases may be initialized from the current EF
-  model. For an existing isolated development database, the operator can
-  review and apply `src/dotnet/Domains/Users/MemeApp.Users.Core/Database/local-session-generation.sql`
-  once; it creates only the new table and is not an automatic reset or a
-  reviewed production migration. A pre-existing incompatible table is not
-  silently accepted. No existing database was migrated for this check.
-
-  Manual observation on freshly created network-none PostgreSQL and Valkey:
-  after a confirmation initially failed, a tracked-session read was replaced
-  with an untracked database read; the same synthetic pending registration
-  then confirmed after host restart and created a generation. The profile
-  action succeeded after another host restart, extended artificially aged
-  last activity without moving the origin, rejected an artificially aged
-  31-day inactivity and, separately, an artificially aged 91-day origin
-  with recent activity; local sign-out set the revocation flag and a later
-  interactive sign-in succeeded. These are narrow manual observations, not
-  validation of exact boundary instants, failed commits, transaction
-  rollback, concurrency, clock regression or other clients. No tests ran.
-  Retained resources include stopped containers
-  `ma44iso-092751746bbf-pg` and `ma44iso-092751746bbf-cache`,
-  volume `ce67e385fe0b44dbb111319eb29152b8203bf21fe74c2c530e50ea7ae7fa8fe2`,
-  isolated profiles `8fc27e87-300d-4f49-a943-f1bf116325d4` and
-  `698ad318-020b-4d60-a3cd-73b3d8e7d62d`, and temporary files prefixed
-  `ma44iso-092751746bbf` under the opencode temp directory; these may
-  contain synthetic account data or journal material.
-
-  UX follow-up: local Fusion identity observation is labelled separately
-  from the admission check. An expired or not-admitted profile request
-  clears the displayed profile and explains that local sign-out and a new
-  password-and-code sign-in are needed; a database or profile-read error
-  instead reports that expiry is unknown. A display-only timer derived
-  from the last successful admission clears the profile when that
-  admission's estimated remaining lifetime passes; it is not authorization,
-  does not detect earlier server-side changes, and does not replace the
-  database check for each request.
-
-  On new network-none PostgreSQL and Valkey, a synthetic profile was
-  displayed, then an artificially expired origin caused a new request to
-  clear it and show the reauthentication hint. An artificially near
-  absolute deadline caused the display-only timer to clear the profile;
-  after restoring a valid synthetic deadline and displaying it again,
-  stopping only that new PostgreSQL container caused the next request to
-  clear the profile and report an unknown status rather than expiry.
-  No tests ran. Retained resources: stopped containers
-  `ma44iso-45d825ddefef-pg` and `ma44iso-45d825ddefef-cache`, volume
-  `9dd72912f1936aa586dcbd8c80b542e12ad0f8e27afb0bf2416669fffc558e65`,
-  isolated profile `3f3c7b9b-6a26-4fe2-a18c-932bae7601c0`, and
-  temporary files prefixed `ma44iso-45d825ddefef`.
-
-  Known unresolved race: local sign-out and the Fusion sign-out are separate
-  commits, the UI tracker is not a Users transaction fence, and an earlier
-  in-flight confirmation can still create an unrevoked generation after
-  logout. A revoked-generation prohibition alone would also prevent a
-  legitimate subsequent sign-in using the same Fusion session; resolving
-  this requires a durable distinction between a retired attempt and a new
-  authenticated generation. No protection from that race is claimed.
-
-  Local profile logout follow-up: beginning the local sign-out synchronously
-  suppresses and clears the current profile component, cancels its pending
-  request when possible, and rotates the component instance so a late result
-  from the old instance cannot redisplay the profile after a failed sign-out.
-  This is circuit-local UI handling, not a server-side or cross-host fence;
-  the late confirmation race described above remains open.
-  A manual synthetic session on freshly created network-none PostgreSQL and
-  Valkey displayed its profile, then the newly created PostgreSQL container
-  was stopped before clicking sign-out: the UI reported that sign-out could
-  not be confirmed and the previously displayed profile was absent.
-  This exercised database unavailability before Fusion sign-out, not a
-  Fusion sign-out failure or a deliberately delayed profile response.
-  No tests ran. Retained resources: stopped containers
-  `ma44iso-086ac9ce26b2-pg` and `ma44iso-086ac9ce26b2-cache`, volume
-  `3e5002922300ef4e322b23f6bff21b4f0010ea6f26efa9d9ed645fde4509fb57`,
-  isolated profile `9cc13672-0d5a-4fdc-8e1e-e47ee159cf55`, and
-  temporary files prefixed `ma44iso-086ac9ce26b2`.
+  Owner-directed simplification: the separate local-only session-admission
+  experiment and its profile button were removed; local account sign-in and
+  sign-out continue through Fusion. The chosen 30-day sliding and 90-day
+  absolute session policy remains unfinished for the shared mechanism.
+  Previously created synthetic resources were not removed: stopped container
+  pairs `ma44iso-092751746bbf`, `ma44iso-45d825ddefef`,
+  `ma44iso-086ac9ce26b2`, and `ma44iso-dddbbcc3461a` (each with `-pg`
+  and `-cache` suffixes), their Docker volumes, isolated browser profiles,
+  and associated temporary files remain; detailed inventory is recorded in
+  the preceding PR evidence and Git history.
 
 ## 1. Decisions and review gates
 

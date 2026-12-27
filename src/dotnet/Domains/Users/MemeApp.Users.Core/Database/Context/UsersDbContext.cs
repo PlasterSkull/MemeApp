@@ -22,7 +22,6 @@ internal class UsersDbContext(DbContextOptions<UsersDbContext> _options)
     public DbSet<DbUserIdentity<long>> UserIdentities { get; protected set; } = null!;
     public DbSet<DbSessionInfo> Sessions { get; protected set; } = null!;
     public DbSet<DbMemeUserConfirmationChallenge> ConfirmationChallenges { get; protected set; } = null!;
-    public DbSet<DbLocalSessionGeneration> LocalSessionGenerations { get; protected set; } = null!;
     public DbSet<DbEvent> Events { get; protected set; } = null!;
     public DbSet<DbOperation> Operations { get; protected set; } = null!;
 
@@ -88,11 +87,6 @@ internal class UsersDbContext(DbContextOptions<UsersDbContext> _options)
                 .HasOne<DbMemeUser>()
                 .WithMany()
                 .HasForeignKey(challenge => challenge.UserId);
-        });
-        modelBuilder.Entity<DbLocalSessionGeneration>(entity =>
-        {
-            entity.HasKey(generation => generation.SessionDigest);
-            entity.Property(generation => generation.SessionDigest).HasMaxLength(64);
         });
     }
 }
