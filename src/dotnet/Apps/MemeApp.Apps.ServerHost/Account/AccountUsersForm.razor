@@ -5,6 +5,7 @@
 @using MemeApp.Apps.ServerHost.LocalAccount
 @using MemeApp.Users.Core
 @using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Web
 @inject ICommander Commander
 @inject ISessionResolver SessionResolver
 @inject IAuth Auth
@@ -17,6 +18,16 @@
 else if (_restoreFailed)
 {
     <p role="alert">Не удалось проверить незавершённое подтверждение.</p>
+}
+else if (_restoreChoices.Count > 1)
+{
+    <p>Выберите подтверждение, которое хотите продолжить:</p>
+    @foreach (var choice in _restoreChoices)
+    {
+        <button type="button" @onclick="() => RestoreChoiceAsync(choice)">
+            @(choice.IsSignUp ? "Регистрация" : "Вход"): @choice.Address
+        </button>
+    }
 }
 else
 {
@@ -42,6 +53,7 @@ else
     private bool _restored;
     private LocalPendingConfirmationReader? _pendingReader;
     private LocalMailbox? _mailbox;
+    private List<LocalPendingConfirmation> _restoreChoices = [];
 
     [Parameter] public Func<string, bool>? RegistrationEmailAllowed { get; set; }
 
@@ -55,14 +67,53 @@ else
             if (_pendingReader is not null && _mailbox is not null && SessionResolver.HasSession)
             {
                 var session = await SessionResolver.GetSession();
-                var pending = await _pendingReader.GetAsync(session);
-                if (pending is not null &&
-                    _mailbox.TryGetCode(pending.Address, pending.ChallengeId, pending.ExpiresAt, out _))
+                var candidates = await _pendingReader.GetAllAsync(session);
+                _restoreChoices = candidates
+                    .Where(pending => _mailbox.TryGetCode(
+                        pending.Address,
+                        pending.ChallengeId,
+                        pending.ExpiresAt,
+                        out _))
+                    .ToList();
+                if (_restoreChoices.Count == 1)
                 {
-                    _adapter.RestorePending(session, pending);
+                    _adapter.RestorePending(session, _restoreChoices[0]);
                     _restored = true;
                 }
             }
+        }
+        catch (Exception)
+        {
+            _restoreFailed = true;
+        }
+        finally
+        {
+            _restoring = false;
+        }
+    }
+
+    private async Task RestoreChoiceAsync(LocalPendingConfirmation choice)
+    {
+        if (_restoring || _pendingReader is null || _mailbox is null)
+        {
+            return;
+        }
+
+        _restoring = true;
+        try
+        {
+            var session = await SessionResolver.GetSession();
+            var current = await _pendingReader.GetAsync(session, choice.IsSignUp);
+            if (current?.ChallengeId != choice.ChallengeId ||
+                !_mailbox.TryGetCode(current.Address, current.ChallengeId, current.ExpiresAt, out _))
+            {
+                _restoreFailed = true;
+                return;
+            }
+
+            _adapter.RestorePending(session, current);
+            _restoreChoices.Clear();
+            _restored = true;
         }
         catch (Exception)
         {
@@ -81,10 +132,16 @@ else
             return await _adapter.ConfirmAsync(code);
         }
 
+        if (_adapter.PendingIsSignUp is not bool isSignUp)
+        {
+            return AccountInteractionOutcome.Unknown;
+        }
+
         var session = await SessionResolver.GetSession();
-        var pending = await _pendingReader.GetAsync(session);
+        var pending = await _pendingReader.GetAsync(session, isSignUp);
         if (pending is null ||
-            !_mailbox.TrySuppress(pending.Address, pending.ChallengeId, pending.ExpiresAt))
+            (_adapter.RestoredChallengeId is Guid restoredId && pending.ChallengeId != restoredId) ||
+            !_mailbox.TrySuppress(pending.Address, pending.ChallengeId, pending.ExpiresAt, out var lease))
         {
             return AccountInteractionOutcome.Unknown;
         }
@@ -92,7 +149,7 @@ else
         var outcome = await _adapter.ConfirmAsync(code, _pendingReader);
         if (outcome == AccountInteractionOutcome.Rejected)
         {
-            _mailbox.Allow(pending.ChallengeId);
+            _mailbox.Allow(pending.ChallengeId, lease);
         }
 
         return outcome;

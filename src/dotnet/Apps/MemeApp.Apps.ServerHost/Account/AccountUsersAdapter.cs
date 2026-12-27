@@ -17,6 +17,15 @@ internal sealed class AccountUsersAdapter(
     private bool _blocked;
     private Guid? _restoredChallengeId;
 
+    public Guid? RestoredChallengeId => _restoredChallengeId;
+
+    public bool? PendingIsSignUp => _purpose switch
+    {
+        ConfirmationPurpose.SignUp => true,
+        ConfirmationPurpose.SignIn => false,
+        _ => null,
+    };
+
     public void RestorePending(Session session, LocalPendingConfirmation pending)
     {
         _session = session;
@@ -119,7 +128,9 @@ internal sealed class AccountUsersAdapter(
                 return AccountInteractionOutcome.Unknown;
             }
 
-            var pending = await pendingReader.GetAsync(session).ConfigureAwait(false);
+            var pending = await pendingReader
+                .GetAsync(session, _purpose == ConfirmationPurpose.SignUp)
+                .ConfigureAwait(false);
             if (pending?.ChallengeId != _restoredChallengeId)
             {
                 return AccountInteractionOutcome.Unknown;

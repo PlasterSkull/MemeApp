@@ -59,13 +59,18 @@ invalidation are not proof of authoritative freshness, race-free authorization,
 cross-process revocation or correct policy enforcement.
 
 The local mailbox recovery path matches a synthetic recipient and real
-challenge ID against the unique, unexpired pending row for the scoped
-session. The mail contract carries the challenge ID and the sender receives
+challenge ID against unexpired pending rows for the scoped session. When
+multiple locally available challenges exist, the user selects the purpose and
+address, and the choice is rechecked before it is restored; a newly initiated
+operation uses the purpose returned by Users. The mail contract carries the
+challenge ID and the sender receives
 a readiness signal after the cache write; this distinguishes a staged local
 message from a cache write that completed, not successful delivery. A local
 in-memory suppression prevents the same observed challenge from being restored
 while a confirmation result is indeterminate; only a definite rejection
-reopens it. This is intentionally not durable recovery fencing: server restart
+releases its own in-flight lease. Local sign-out separately retires all
+observed pending challenges, so an earlier rejection cannot undo retirement.
+This is intentionally not durable recovery fencing: server restart
 loses the mailbox, the pending lookup is not atomic with the unchanged Users
 confirmation command, and cross-process and replacement races remain open.
 

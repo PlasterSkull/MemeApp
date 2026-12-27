@@ -69,20 +69,24 @@ else if (_searched)
         try
         {
             var session = await SessionResolver.GetSession();
-            var pending = await PendingReader.GetAsync(session);
+            var pending = await PendingReader.GetAllAsync(session);
             if (generation != _generation || address != _address || _disposed)
             {
                 return;
             }
 
             _searched = true;
-            if (pending is not null &&
-                string.Equals(address, pending.Address, StringComparison.OrdinalIgnoreCase) &&
-                Mailbox.TryGetCode(address, pending.ChallengeId, pending.ExpiresAt, out var code))
+            var matches = pending
+                .Where(challenge =>
+                    string.Equals(address, challenge.Address, StringComparison.OrdinalIgnoreCase) &&
+                    Mailbox.TryGetCode(address, challenge.ChallengeId, challenge.ExpiresAt, out _))
+                .ToArray();
+            if (matches.Length == 1 &&
+                Mailbox.TryGetCode(address, matches[0].ChallengeId, matches[0].ExpiresAt, out var code))
             {
                 _code = code;
                 _expiry = new CancellationTokenSource();
-                _ = ClearAtExpiryAsync(pending.ExpiresAt, _expiry.Token);
+                _ = ClearAtExpiryAsync(matches[0].ExpiresAt, _expiry.Token);
             }
         }
         catch (Exception)

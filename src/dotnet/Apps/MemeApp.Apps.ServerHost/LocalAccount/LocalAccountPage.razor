@@ -48,10 +48,10 @@ else
         try
         {
             var session = await SessionResolver.GetSession();
-            var pending = await PendingReader.GetAsync(session);
-            if (pending is not null)
+            var pending = await PendingReader.GetAllAsync(session);
+            foreach (var challenge in pending)
             {
-                Mailbox.Suppress(pending.ChallengeId);
+                Mailbox.Suppress(challenge.ChallengeId);
             }
 
             await Commander.Call(new Auth_SignOut(session));

@@ -190,7 +190,7 @@
   stopped and earlier resources were left untouched.
 
   Later local recovery follow-up: the explicit dev composition reads the
-  current session's unique unexpired pending Users challenge and matches its
+  current session's unexpired pending Users challenge and matches its
   actual challenge ID and address to an in-memory delivered message. The
   sender contract now supplies that ID and signals readiness only after the
   existing cache write succeeds. A remounted form can resume its actual
@@ -224,6 +224,37 @@
   contain sensitive synthetic account or journal material and were not
   deleted; the host and relay were stopped and earlier resources were left
   untouched.
+
+  Ambiguous local pending follow-up: the reader can return both active
+  purposes; a freshly initiated flow uses the purpose returned by Users, while
+  a reload with multiple locally available messages offers an explicit
+  purpose-and-address selection and rechecks the selected challenge. Local
+  sign-out retirement and in-flight confirmation leases are separate; an
+  earlier rejection releases only its own lease and cannot clear retirement.
+  These are volatile local mechanisms, not durable fencing or atomic binding.
+
+  In a new isolated synthetic run, a pending registration survived ServerHost
+  restart while its in-memory mailbox was lost; signing in as another already
+  verified synthetic user in the same session produced two active purposes
+  and that newly initiated sign-in reached its observed signed-in state.
+  In another session with two locally available messages, reload displayed
+  both choices and selecting the sign-in choice completed confirmation. The
+  rejected-confirmation versus sign-out interleaving was inspected in code
+  but not exercised concurrently. No tests were run. Server-side replacement
+  between precheck and confirmation, lost replies, cross-process behavior,
+  expiry and authoritative security remain unproven.
+
+  Additional retained resources: stopped network-none containers
+  `ma44iso-6f17584fea41-pg` and `ma44iso-6f17584fea41-cache`, Docker volume
+  `be039c21600e8143ead0374138ff52639b82864042b4d84716667ea68ae989f5`,
+  isolated Orca profiles `410a7242-3023-424b-9714-0b10d928204c`,
+  `b9bf54f4-eef0-4fbc-9815-f9546fd7195f` and
+  `83c9c622-f551-4901-80a1-e7d8eb8218c1`, plus temporary relay and host
+  manifests and outputs. A temporary loopback-only in-memory HTTP handoff
+  transferred a generated synthetic credential between isolated profiles
+  without printing it; that process was stopped, its source and manifest
+  remain, and it was not an authentication feature. These artifacts may
+  contain sensitive synthetic or journal material and were not deleted.
 
 ## 1. Decisions and review gates
 

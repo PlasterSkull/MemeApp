@@ -3,7 +3,9 @@ namespace MemeApp.Users.Core;
 // Registered only by the explicit local account composition, never as an RPC service.
 public sealed class LocalPendingConfirmationReader(IServiceProvider services)
 {
-    public async Task<LocalPendingConfirmation?> GetAsync(Session session, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<LocalPendingConfirmation>> GetAllAsync(
+        Session session,
+        CancellationToken cancellationToken = default)
     {
         var digest = Convert.ToHexString(session.RequireValid().Sha256Hash.Span);
         var factory = services.GetRequiredService<IDbContextFactory<UsersDbContext>>();
@@ -23,7 +25,16 @@ public sealed class LocalPendingConfirmationReader(IServiceProvider services)
             .Take(2)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
-        return matches.Count == 1 ? matches[0] : null;
+        return matches;
+    }
+
+    public async Task<LocalPendingConfirmation?> GetAsync(
+        Session session,
+        bool isSignUp,
+        CancellationToken cancellationToken = default)
+    {
+        var matches = await GetAllAsync(session, cancellationToken).ConfigureAwait(false);
+        return matches.SingleOrDefault(pending => pending.IsSignUp == isSignUp);
     }
 }
 

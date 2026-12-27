@@ -7,7 +7,8 @@ internal sealed class LocalMailbox : IMailSender
 {
     private readonly Lock _sync = new();
     private readonly Dictionary<string, (string Code, Guid ChallengeId, bool Ready)> _codes = new(StringComparer.OrdinalIgnoreCase);
-    private readonly HashSet<Guid> _suppressed = [];
+    private readonly HashSet<Guid> _retired = [];
+    private readonly Dictionary<Guid, Guid> _inFlight = [];
 
     public event Action? Changed;
 
@@ -57,7 +58,7 @@ internal sealed class LocalMailbox : IMailSender
 
         lock (_sync)
         {
-            if (expiresAt <= DateTime.UtcNow || _suppressed.Contains(challengeId) ||
+            if (expiresAt <= DateTime.UtcNow || _retired.Contains(challengeId) || _inFlight.ContainsKey(challengeId) ||
                 !_codes.TryGetValue(address, out var message) || message.ChallengeId != challengeId || !message.Ready)
             {
                 return false;
@@ -72,34 +73,39 @@ internal sealed class LocalMailbox : IMailSender
     {
         lock (_sync)
         {
-            _suppressed.Add(challengeId);
+            _retired.Add(challengeId);
         }
 
         Changed?.Invoke();
     }
 
-    public bool TrySuppress(string address, Guid challengeId, DateTime expiresAt)
+    public bool TrySuppress(string address, Guid challengeId, DateTime expiresAt, out Guid lease)
     {
+        lease = Guid.Empty;
         lock (_sync)
         {
-            if (expiresAt <= DateTime.UtcNow || _suppressed.Contains(challengeId) ||
+            if (expiresAt <= DateTime.UtcNow || _retired.Contains(challengeId) || _inFlight.ContainsKey(challengeId) ||
                 !_codes.TryGetValue(address, out var message) || message.ChallengeId != challengeId || !message.Ready)
             {
                 return false;
             }
 
-            _suppressed.Add(challengeId);
+            lease = Guid.NewGuid();
+            _inFlight.Add(challengeId, lease);
         }
 
         Changed?.Invoke();
         return true;
     }
 
-    public void Allow(Guid challengeId)
+    public void Allow(Guid challengeId, Guid lease)
     {
         lock (_sync)
         {
-            _suppressed.Remove(challengeId);
+            if (_inFlight.TryGetValue(challengeId, out var currentLease) && currentLease == lease)
+            {
+                _inFlight.Remove(challengeId);
+            }
         }
 
         Changed?.Invoke();
