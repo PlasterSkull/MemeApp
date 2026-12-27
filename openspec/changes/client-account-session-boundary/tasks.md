@@ -66,6 +66,21 @@
   two conditional database updates, exception propagation and concurrent
   behavior have not been executed against PostgreSQL. No tests were run.
 
+- [ ] 0.6 Prepare a separate local account host for Users/Fusion, with an
+  in-memory synthetic mailbox and a circuit-scoped session candidate.
+
+  Partial evidence: LocalAccountHost builds with linked account component and
+  adapter sources rather than referencing the Web SDK ServerHost. It is not
+  attached to the solution or AppHost, and the existing host is unchanged.
+  The host uses an empty configuration, an explicit loopback listener and
+  explicit database and cache connection variables; these checks do not prove
+  that either resource is temporary or private. Do not run it until isolated
+  PostgreSQL and Redis instances are independently established. Circuit session
+  transfer and reconnect, Fusion journal confidentiality, actual database
+  operations, mailbox behavior and end-to-end sign-in remain unverified.
+  The mailbox only accepts example.invalid recipients, but this is not a
+  substitute for isolation of all database inputs and effects.
+
 ## 1. Decisions and review gates
 
 - [ ] 1.1 Obtain independent security review of the proposed result mapping,

@@ -1,0 +1,42 @@
+@using ActualLab.Fusion
+@using MemeApp.Apps.ServerHost.Account
+@using MemeApp.Apps.LocalAccountHost.Account
+@using Microsoft.AspNetCore.Components
+@inject ISessionResolver SessionResolver
+@inject LocalMailbox Mailbox
+
+<h1>Локальная разработка аккаунтов</h1>
+<p>Только изолированные данные и адреса example.invalid. Это не production-вход.</p>
+
+@if (SessionResolver.HasSession)
+{
+    <AccountUsersHost />
+}
+else
+{
+    <p role="alert">Не удалось привязать локальную сессию к интерактивному соединению.</p>
+}
+
+<label for="dev-mailbox">Синтетический адрес</label>
+<input id="dev-mailbox" @bind="_address" />
+<button type="button" @onclick="ReadMailbox">Посмотреть локальную почту</button>
+@if (_code is not null)
+{
+    <p>Локальный код: @_code</p>
+}
+else if (_searched)
+{
+    <p>Локальное сообщение не найдено.</p>
+}
+
+@code {
+    private string _address = "";
+    private string? _code;
+    private bool _searched;
+
+    private void ReadMailbox()
+    {
+        _searched = true;
+        _code = Mailbox.TryGetCode(_address, out var code) ? code : null;
+    }
+}
