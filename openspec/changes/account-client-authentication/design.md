@@ -1,5 +1,9 @@
 # Design
 
+This design records the first, closed-form stage. The subsequent
+`client-mudblazor-account-ui` change adds the selected UI dependency and host
+composition; it does not relax the account route, session or security gates.
+
 ## Context
 
 UI.Core already references the Users contracts and supplies shared Razor
@@ -54,8 +58,8 @@ services, delivery, storage, server changes or claims of runtime verification.
 - The parameterless resend callback is only a UI intent, not an implemented
   Users API. A future integration must choose and validate the session-bound
   operation, context, throttling and error mapping before wiring it.
-- Follow labels, input types and error associations in the components rather
-  than introducing a new UI package. No platform-specific dependency is needed.
+- Follow labels, input types and error associations in the components. The
+  first stage introduced no UI package; the subsequent change adds MudBlazor.
 
 ## Risks / Trade-offs
 

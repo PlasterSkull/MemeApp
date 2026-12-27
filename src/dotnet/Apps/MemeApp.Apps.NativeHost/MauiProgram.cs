@@ -1,4 +1,5 @@
 ﻿using Microsoft.Extensions.Logging;
+using MudBlazor.Services;
 #if DEBUG && MAUI_DEVFLOW
 using Microsoft.Maui.DevFlow.Agent;
 using Microsoft.Maui.DevFlow.Blazor;
@@ -19,6 +20,7 @@ public static class MauiProgram
 			});
 
 		builder.Services.AddMauiBlazorWebView();
+		builder.Services.AddMudServices();
 
 #if DEBUG && MAUI_DEVFLOW
         builder.AddMauiDevFlowAgent(options =>

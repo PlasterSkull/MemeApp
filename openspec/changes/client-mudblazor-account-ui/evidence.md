@@ -1,0 +1,47 @@
+# Evidence
+
+- UI.Core restore and `dotnet build ... --no-restore` succeeded after adding
+  MudBlazor 9.4.0, with zero warnings and errors. Its `project.assets.json`
+  selects `lib/net10.0/MudBlazor.dll` for `net11.0`. This is a compilation
+  result only, not a runtime or platform compatibility guarantee.
+- No automated tests have been added or run.
+- After replacing the confirmation form's two buttons with MudButton, the
+  UI.Core `--no-restore` build succeeded with zero warnings and errors.
+  Static inspection found no new route, server call or secret logging in that
+  component; interactive behavior remains to be inspected.
+- ServerHost restore and `--no-restore` build succeeded with zero warnings and
+  errors after wiring the UI module and assets. Its generated static-asset
+  endpoint manifest includes the MudBlazor CSS and JS routes. The host was not
+  launched; this does not prove runtime loading or provider behavior.
+- NativeHost Windows build with `NativeWindowsOnly=true` and Android build
+  with `-f net11.0-android` succeeded separately with zero warnings and errors.
+  Their generated static-asset manifests list MudBlazor CSS and JS. Neither
+  native host was launched; actual WebView loading and platform behavior are
+  not verified.
+- An initial Android-specific restore incorrectly passed `TargetFramework` as
+  a global property and produced `NETSDK1005` for five referenced net11.0
+  projects. A normal NativeHost restore without that global property restored
+  their expected targets; the subsequent Android build succeeded as above.
+- A temporary loopback-only browser host used the actual UI.Core layout and
+  confirmation component, MudBlazor 9.4.0, synthetic callbacks, an isolated
+  browser profile and an in-memory data-protection key repository. Manual
+  interaction showed Enter submitted a four-character code with leading
+  zeroes; invalid input showed an error; cancellation showed an unknown outcome
+  that remained visible on a subsequent invalid submit; a held callback
+  disabled the input and both buttons until released. The browser console had
+  no entries at inspection. The host was stopped afterward.
+- This manual inspection is limited to one synthetic interactive browser host,
+  not actual ServerHost, Windows or Android WebView, screen readers, complete
+  accessibility, noninteractive fallback or security. No account backend or
+  existing database, Redis or mail service was launched.
+- Final source and specification inspection found no new account routes or
+  backend registrations. The unchanged POST fallback is not a security
+  boundary; a future host must prevent submission before interactivity.
+  Existing Mobile.Routing uses a minimal service container. Inspection of
+  MudBlazor 9.4.0 source at b0319b7b84975ee4440723f128a92cd678c04778
+  shows MudThemeProvider injects IJSRuntime, which that harness registers;
+  its base component has no injected services. This is not a test result and
+  does not establish that the existing harness or actual hosts work.
+- Both changes passed strict OpenSpec validation and tracked changes passed
+  git diff --check; no tests were modified or run. Independent review, actual
+  host runtime, accessibility, CSP, security and owner approval remain open.

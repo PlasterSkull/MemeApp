@@ -30,9 +30,12 @@ and its gates are agreed.
 
 ## Impact
 
-Client category: UI.Core only. This stage introduces no dependency, public
+Client category: UI.Core only. This first stage introduces no dependency, public
 route, backend composition, session management, production configuration or
 mail delivery. It is not a functional login, a complete MA-44 change or
 evidence of runtime correctness. Tests and service launches are not authorized
 by this proposal; a targeted UI.Core restore and build was separately authorized.
 Issue: https://github.com/PlasterSkull/MemeApp/issues/44.
+
+The subsequent `client-mudblazor-account-ui` change adds the selected MudBlazor
+dependency and host composition without opening the account surface.

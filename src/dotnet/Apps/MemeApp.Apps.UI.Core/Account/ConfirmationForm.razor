@@ -1,5 +1,6 @@
 @using MemeApp.Users.Contracts
 @using Microsoft.AspNetCore.Components
+@using MudBlazor
 
 <form method="post" @onsubmit="SubmitAsync" @onsubmit:preventDefault novalidate>
     <div>
@@ -21,10 +22,10 @@
     {
         <p role="alert">@ErrorMessage</p>
     }
-    <button type="submit" disabled="@(_busy || OnSubmit is null)">Подтвердить</button>
-    <button type="button" disabled="@(_busy || OnResend is null)" @onclick="ResendAsync">
+    <MudButton ButtonType="ButtonType.Submit" Disabled="@(_busy || OnSubmit is null)">Подтвердить</MudButton>
+    <MudButton ButtonType="ButtonType.Button" Disabled="@(_busy || OnResend is null)" OnClick="ResendAsync">
         Запросить новый код
-    </button>
+    </MudButton>
 </form>
 
 @code {
