@@ -32,11 +32,13 @@ services, delivery, storage, server changes or claims of runtime verification.
   and must not hide a cancellation or wrap it in an `EventCallback` that
   suppresses it. A thrown exception or cancelled returned task is caught
   without logging or displaying details and shown as an unknown outcome, not
-  a confirmed rollback. Invalid input does not clear this warning; it is
-  cleared when a new valid callback or resend is invoked. Completion alone is
-  not a success or delivery signal. A future host must enforce the approved
-  recovery flow after an unknown confirmation result; these closed components
-  do not implement that recovery.
+  a confirmed rollback. Registration and sign-in retain their warning until
+  the next valid callback. The confirmation form instead locks input, submit
+  and resend after an unknown outcome and explains that a new sign-in and code
+  will be needed but safe recovery is not available yet. Completion alone is
+  not a success or delivery signal. This component-local lock does not survive
+  remounting and is not a security boundary: a future host must enforce the
+  approved recovery flow, including safe handling of a possibly created session.
 - A host may supply only a sanitized presentation error through `ErrorMessage`;
   it owns clearing or replacing that message. The host error and a local
   unknown-outcome message are rendered independently, so an updated host

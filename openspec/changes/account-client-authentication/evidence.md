@@ -37,7 +37,9 @@
   password; confirmation preserved leading zeroes, cleared the code and showed
   an unknown outcome on a cancelled callback; a subsequent invalid submit
   retained that warning and showed a field error. A simultaneous host error
-  remained visible. A held sign-in callback disabled its fields and submit
+  remained visible. These are historical observations from before the later
+  confirmation-lock change; the current confirmation form blocks input after
+  an unknown outcome instead. A held sign-in callback disabled its fields and submit
   button until completion; a throwing resend showed the generic warning.
 - The browser accessibility tree exposed the expected labels and alerts; one
   keyboard Tab moved from login to email, and an invalid code input referenced
@@ -63,3 +65,11 @@
   MAUI behavior, successful authentication or security. No tests, real account
   backend, database, Redis or mail service were run; no automated tests were
   added or executed.
+- After quality review, UI.Core built with zero warnings and errors following
+  the confirmation lock and registration login-error wording changes. In a
+  temporary loopback-only browser host using in-memory Data Protection and
+  synthetic callbacks, cancellation of confirmation and of resend each showed
+  the recovery warning and disabled the input and both buttons. Reload
+  recreated the form and reset its lock; the lock is not a security boundary.
+  The host and browser tab were stopped. This inspection does not verify
+  actual host behavior, server-side recovery, accessibility or security.

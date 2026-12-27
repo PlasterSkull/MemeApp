@@ -9,7 +9,7 @@
                aria-describedby="@(_showErrors && !Login.Validate(_login) ? _loginErrorId : null)" />
         @if (_showErrors && !Login.Validate(_login))
         {
-            <p id="@_loginErrorId" role="alert">Используйте латинские буквы, цифры или подчёркивание.</p>
+            <p id="@_loginErrorId" role="alert">Логин должен содержать от 1 до 256 символов: латинские буквы, цифры или подчёркивание.</p>
         }
     </div>
     <div>

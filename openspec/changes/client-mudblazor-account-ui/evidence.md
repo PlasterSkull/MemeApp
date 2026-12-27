@@ -29,8 +29,10 @@
   interaction showed Enter submitted a four-character code with leading
   zeroes; invalid input showed an error; cancellation showed an unknown outcome
   that remained visible on a subsequent invalid submit; a held callback
-  disabled the input and both buttons until released. The browser console had
-  no entries at inspection. The host was stopped afterward.
+  disabled the input and both buttons until released. This is historical:
+  after the later confirmation-lock change, invalid resubmission is blocked
+  after an unknown outcome. The browser console had no entries at that
+  inspection. The host was stopped afterward.
 - This manual inspection is limited to one synthetic interactive browser host,
   not actual ServerHost, Windows or Android WebView, screen readers, complete
   accessibility, noninteractive fallback or security. No account backend or

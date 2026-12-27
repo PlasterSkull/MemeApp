@@ -29,7 +29,7 @@ form contract while using the selected component library.
 
 #### Scenario: Unknown outcome
 - **WHEN** the supplied callback throws or its returned task is cancelled
-- **THEN** the component presents an unknown outcome without exposing exception details.
+- **THEN** the component presents an unknown outcome without exposing exception details and blocks confirmation and resend for that instance.
 
 ### Requirement: No unauthorised account surface
 This stage SHALL NOT expose a route or API for account authentication.

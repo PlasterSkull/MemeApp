@@ -6,7 +6,7 @@
     <div>
         <label for="@_codeId">Код подтверждения</label>
         <input id="@_codeId" type="text" inputmode="numeric" autocomplete="one-time-code"
-               @bind="_code" disabled="@_busy"
+               @bind="_code" disabled="@(_busy || _outcomeUnknown)"
                aria-invalid="@(_showErrors && !ConfirmationCode.Validate(_code) ? "true" : "false")"
                aria-describedby="@(_showErrors && !ConfirmationCode.Validate(_code) ? _codeErrorId : null)" />
         @if (_showErrors && !ConfirmationCode.Validate(_code))
@@ -14,16 +14,16 @@
             <p id="@_codeErrorId" role="alert">Введите четыре цифры кода.</p>
         }
     </div>
-    @if (_callbackError is not null)
+    @if (_outcomeUnknown)
     {
-        <p role="alert">@_callbackError</p>
+        <p role="alert">Результат действия неизвестен. Для продолжения потребуется новый вход с паролем и новым кодом. Безопасное восстановление пока недоступно.</p>
     }
     @if (!string.IsNullOrEmpty(ErrorMessage))
     {
         <p role="alert">@ErrorMessage</p>
     }
-    <MudButton ButtonType="ButtonType.Submit" Disabled="@(_busy || OnSubmit is null)">Подтвердить</MudButton>
-    <MudButton ButtonType="ButtonType.Button" Disabled="@(_busy || OnResend is null)" OnClick="ResendAsync">
+    <MudButton ButtonType="ButtonType.Submit" Disabled="@(_busy || _outcomeUnknown || OnSubmit is null)">Подтвердить</MudButton>
+    <MudButton ButtonType="ButtonType.Button" Disabled="@(_busy || _outcomeUnknown || OnResend is null)" OnClick="ResendAsync">
         Запросить новый код
     </MudButton>
 </form>
@@ -34,7 +34,7 @@
     private string _code = "";
     private bool _showErrors;
     private bool _busy;
-    private string? _callbackError;
+    private bool _outcomeUnknown;
 
     [Parameter] public Func<string, Task>? OnSubmit { get; set; }
     [Parameter] public Func<Task>? OnResend { get; set; }
@@ -43,7 +43,7 @@
     private async Task SubmitAsync()
     {
         var onSubmit = OnSubmit;
-        if (_busy || onSubmit is null)
+        if (_busy || _outcomeUnknown || onSubmit is null)
         {
             return;
         }
@@ -54,7 +54,6 @@
             return;
         }
 
-        _callbackError = null;
         var code = _code;
         _code = "";
         _showErrors = false;
@@ -65,7 +64,7 @@
         }
         catch (Exception)
         {
-            _callbackError = "Результат действия неизвестен.";
+            _outcomeUnknown = true;
         }
         finally
         {
@@ -76,13 +75,12 @@
     private async Task ResendAsync()
     {
         var onResend = OnResend;
-        if (_busy || onResend is null)
+        if (_busy || _outcomeUnknown || onResend is null)
         {
             return;
         }
 
         _busy = true;
-        _callbackError = null;
         _code = "";
         _showErrors = false;
         try
@@ -91,7 +89,7 @@
         }
         catch (Exception)
         {
-            _callbackError = "Результат действия неизвестен.";
+            _outcomeUnknown = true;
         }
         finally
         {
