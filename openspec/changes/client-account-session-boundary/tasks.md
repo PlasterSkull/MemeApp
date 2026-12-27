@@ -7,10 +7,24 @@
   and inspect that no host, session, network or component is connected.
   This task does not complete or bypass any security or integration gate.
 
-  Evidence: UI.Core `dotnet build --no-restore` succeeded with zero warnings
-  and errors. A source search found the type only at its declaration. No tests
-  were added or run; no runtime behavior or unrecognized-value handling is
-  established by this unused enum.
+  Historical evidence for 0.1: UI.Core `dotnet build --no-restore` succeeded
+  with zero warnings and errors, and a source search then found the type only
+  at its declaration. No tests were added or run. The later 0.2 makes it public
+  and uses it in a closed flow; the enum alone does not validate values.
+
+- [x] 0.2 Compose the existing registration, sign-in and confirmation forms
+  into a non-routable client flow with host-supplied typed callbacks, explicit
+  stage-appropriate outcomes and a local unknown-outcome lock. Build UI.Core
+  and inspect with synthetic callbacks; do not connect a backend or claim
+  session security. Public exposure and all server gates remain open.
+
+  Evidence: UI.Core build succeeded with zero warnings and errors. A temporary
+  loopback-only browser host with synthetic callbacks and in-memory Data
+  Protection exercised sign-in and registration to code entry, a synthetic
+  confirmed result, and an unrecognized confirmation result that blocked
+  the local flow. No account backend or shared service was connected. Reload
+  resets local state; real sessions, security, accessibility, actual Web/MAUI
+  hosts, errors and all possible races remain unverified. No tests ran.
 
 ## 1. Decisions and review gates
 
@@ -66,9 +80,10 @@
 
 ## Workflow follow-up
 
-- The internal unused enum is the only implemented part. Further implementation
-  requires its applicable explicit authorization and the decision/review gates
-  above; reassess the enum when the real adapter contract is reviewed.
+- The enum and non-routable callback-based client flow are implemented. The
+  owner allows incremental closed-dev work without treating public-deployment
+  gates as prerequisites for every step; actual integration, review and
+  exposure requirements above remain open.
 - No shared services, tests or production rollout are authorized by this plan.
 - Obtain independent review of the exact implementation SHA and the owner's
   personal approval before merging MA-44.

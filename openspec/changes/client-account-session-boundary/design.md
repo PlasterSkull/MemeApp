@@ -20,11 +20,19 @@ Sign-up returns `AwaitingConfirmation`, `LoginOrEmailUnavailable` or
 The latter distinction determines which internal confirmation handler runs.
 Awaiting does not prove email delivery; the configured sender is a stub.
 
-The limited initial apply added an internal `AccountInteractionOutcome` enum
-in UI.Core. It has no consumer and does not implement a result contract,
-normalization, stage transition, attempt binding or authentication. Its value
-as a shared vocabulary depends on the later adapter and should be reassessed
-during that integration; it must not be exposed as an approved wire protocol.
+The limited initial apply added an unused internal `AccountInteractionOutcome`
+enum. The later closed client flow consumes it through host-supplied callbacks
+and requires it to be public as a component parameter type; this does not make
+it an approved wire protocol or implement trusted attempt binding.
+
+The owner subsequently authorized incremental development in a closed dev
+environment without requiring every public-deployment gate before each step.
+The client-only step composes the existing forms with explicit,
+host-supplied outcome callbacks. It adds no route or backend registration;
+an unknown or out-of-stage result blocks the local flow, but a remount loses
+that state. This is not a trusted recovery boundary or working authentication.
+Actual integration, sensitive journal handling and public-deployment gates
+remain open and are not represented as satisfied by the closed dev step.
 
 The centrally pinned Fusion 16.2.45 tag resolves to source commit
 `ee2af59fc5a09473bbedf244d53e36e46f5ae8c9` in the local official checkout.
@@ -65,8 +73,7 @@ including race-safe recovery and authoritative session limits.
 
 **Non-Goals:** Implement a public endpoint, select the native handoff, claim
 delivery, perform a security assessment, or resolve production storage and
-deployment. Apart from the separately authorized unused enum, this plan alone
-does not authorize implementation.
+deployment. The closed dev flow does not itself authorize public exposure.
 
 ## Decisions
 
@@ -80,8 +87,9 @@ does not authorize implementation.
    The future adapter must validate both the numeric value and the operation
    stage, map invalid, missing, out-of-stage or unknown tags and interrupted
    requests to `Unknown`, and bind each result to the matching trusted attempt.
-   The current enum does none of this: `Unknown = 0` only defines its default,
-   and arbitrary unnamed integer values remain representable.
+   The closed client flow rejects unknown numeric values and outcomes not
+   expected for the confirmation stage; the enum alone does not. It does not
+   verify a trusted attempt, survive remount, or validate the host's assertion.
    Payloads contain no password, code, session identifier or exception text.
    Error text, enumeration resistance and rate-limit disclosure require review.
    Alternative: expose internal enums directly; rejected because they are

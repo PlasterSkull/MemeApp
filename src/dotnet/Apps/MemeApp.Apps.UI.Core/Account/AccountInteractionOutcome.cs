@@ -1,6 +1,6 @@
 namespace MemeApp.Apps.UI.Core.Account;
 
-internal enum AccountInteractionOutcome
+public enum AccountInteractionOutcome
 {
     Unknown = 0,
     AwaitingCode = 1,
