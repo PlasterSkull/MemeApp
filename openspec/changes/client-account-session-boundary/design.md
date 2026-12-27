@@ -58,6 +58,17 @@ when signed-in state transitions back to anonymous. Cached `IAuth` and
 invalidation are not proof of authoritative freshness, race-free authorization,
 cross-process revocation or correct policy enforcement.
 
+The local mailbox recovery path matches a synthetic recipient and real
+challenge ID against the unique, unexpired pending row for the scoped
+session. The mail contract carries the challenge ID and the sender receives
+a readiness signal after the cache write; this distinguishes a staged local
+message from a cache write that completed, not successful delivery. A local
+in-memory suppression prevents the same observed challenge from being restored
+while a confirmation result is indeterminate; only a definite rejection
+reopens it. This is intentionally not durable recovery fencing: server restart
+loses the mailbox, the pending lookup is not atomic with the unchanged Users
+confirmation command, and cross-process and replacement races remain open.
+
 For the closed dev flow, a `ConfirmationCodeRejectedException` distinguishes
 one narrow mismatch path: the independent failed-attempt decrement completed
 on an active challenge with more than one attempt at that update. A separate

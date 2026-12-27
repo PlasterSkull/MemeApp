@@ -157,7 +157,7 @@
   These may contain sensitive synthetic account or journal material and were
   not deleted; the host and relay were stopped.
 
-  Local mailbox follow-up: the displayed code is cleared as the address is
+  Earlier local mailbox follow-up: the displayed code is cleared as the address is
   edited, on any new local mailbox message, and when local sign-out is
   initiated; a Fusion-observed authentication context change recreates the
   panel. The mailbox assigns in-memory message revisions and the panel shows
@@ -188,6 +188,42 @@
   and host outputs in the opencode temp directory. These may contain sensitive
   synthetic or journal material and were not deleted; the host and relay were
   stopped and earlier resources were left untouched.
+
+  Later local recovery follow-up: the explicit dev composition reads the
+  current session's unique unexpired pending Users challenge and matches its
+  actual challenge ID and address to an in-memory delivered message. The
+  sender contract now supplies that ID and signals readiness only after the
+  existing cache write succeeds. A remounted form can resume its actual
+  confirmation purpose when that message is available; before a restored
+  confirmation it rechecks the challenge, and an in-memory per-challenge
+  guard suppresses it while a result is unresolved or after local sign-out.
+  Only a definite rejected attempt reopens it. This supersedes the earlier
+  revision-floor behavior that made every pre-remount message unavailable.
+  The selected message is hidden on its observed expiry; this uses the local
+  process clock and is not authoritative session policy.
+
+  On new isolated network-none PostgreSQL and Valkey, synthetic manual
+  inspection on the final code observed the restored confirmation form and
+  matching mailbox message after reload and successful confirmation; a
+  definite wrong-code rejection remained retryable after a second reload.
+  An earlier intermediate build also rejected a wrong synthetic address.
+  A separate synthetic challenge had its expiry shortened in
+  the isolated database before opening the message, and the visible code was
+  cleared at that deadline with an expiry notice. No tests were run. The local
+  guard and mailbox are volatile, lost-reply recovery is not durable, a
+  precheck is not atomic with the existing confirmation command, and
+  concurrent replacement, expiry changes after display, cross-process races,
+  reconnect and journal confidentiality remain unverified. Mailbox readiness
+  is not proof of delivery or of an authoritative security boundary.
+
+  Additional retained resources: stopped network-none containers
+  `ma44iso-bee6a7d93777-pg` and `ma44iso-bee6a7d93777-cache`, Docker volume
+  `191485c68c06a6699edd260f053d0fd819c5d22ba04b15e7d879c15e2ae21fdc`,
+  isolated Orca profile `8d60695c-182a-4b6f-8e8b-c40fa91abf53`, and temporary
+  relay manifest and host output in the opencode temp directory. They may
+  contain sensitive synthetic account or journal material and were not
+  deleted; the host and relay were stopped and earlier resources were left
+  untouched.
 
 ## 1. Decisions and review gates
 

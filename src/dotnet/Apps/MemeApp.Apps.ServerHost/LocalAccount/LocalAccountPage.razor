@@ -2,10 +2,13 @@
 @using ActualLab.CommandR
 @using ActualLab.Fusion.Authentication
 @using MemeApp.Apps.ServerHost.Account
+@using MemeApp.Users.Core
 @using Microsoft.AspNetCore.Components
 @using Microsoft.AspNetCore.Components.Web
 @inject ISessionResolver SessionResolver
 @inject ICommander Commander
+@inject LocalMailbox Mailbox
+@inject LocalPendingConfirmationReader PendingReader
 
 <h1>Локальная разработка аккаунтов</h1>
 <p>Только изолированные данные и адреса example.invalid. Это не production-вход.</p>
@@ -45,6 +48,12 @@ else
         try
         {
             var session = await SessionResolver.GetSession();
+            var pending = await PendingReader.GetAsync(session);
+            if (pending is not null)
+            {
+                Mailbox.Suppress(pending.ChallengeId);
+            }
+
             await Commander.Call(new Auth_SignOut(session));
         }
         catch (Exception)

@@ -32,6 +32,7 @@ internal partial class MemeUserBackendService
             .SendCodeAsync(
                 email,
                 code,
+                challenge.ChallengeId,
                 cancellationToken)
             .ConfigureAwait(false);
         await _cache
@@ -40,6 +41,9 @@ internal partial class MemeUserBackendService
                 ComputeVerifier(code),
                 _codeLifetime,
                 cancellationToken)
+            .ConfigureAwait(false);
+        await _mailSender
+            .MarkCodeReadyAsync(challenge.ChallengeId, cancellationToken)
             .ConfigureAwait(false);
     }
 

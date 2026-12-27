@@ -3,6 +3,7 @@ using ActualLab.Fusion;
 using ActualLab.Fusion.Authentication;
 using MemeApp.Apps.UI.Core.Account;
 using MemeApp.Users.Contracts;
+using MemeApp.Users.Core;
 
 namespace MemeApp.Apps.ServerHost.Account;
 
@@ -14,6 +15,14 @@ internal sealed class AccountUsersAdapter(
     private Session? _session;
     private ConfirmationPurpose _purpose;
     private bool _blocked;
+    private Guid? _restoredChallengeId;
+
+    public void RestorePending(Session session, LocalPendingConfirmation pending)
+    {
+        _session = session;
+        _purpose = pending.IsSignUp ? ConfirmationPurpose.SignUp : ConfirmationPurpose.SignIn;
+        _restoredChallengeId = pending.ChallengeId;
+    }
 
     public async Task<AccountInteractionOutcome> RegisterAsync((string Login, string Email, string Password) values)
     {
@@ -83,7 +92,9 @@ internal sealed class AccountUsersAdapter(
         };
     }
 
-    public async Task<AccountInteractionOutcome> ConfirmAsync(string code)
+    public async Task<AccountInteractionOutcome> ConfirmAsync(
+        string code,
+        LocalPendingConfirmationReader? pendingReader = null)
     {
         if (_blocked || _session is null || _purpose == ConfirmationPurpose.None ||
             !sessionResolver.HasSession || !ConfirmationCode.Validate(code))
@@ -101,6 +112,20 @@ internal sealed class AccountUsersAdapter(
         }
 
         _blocked = true;
+        if (_restoredChallengeId is not null)
+        {
+            if (pendingReader is null)
+            {
+                return AccountInteractionOutcome.Unknown;
+            }
+
+            var pending = await pendingReader.GetAsync(session).ConfigureAwait(false);
+            if (pending?.ChallengeId != _restoredChallengeId)
+            {
+                return AccountInteractionOutcome.Unknown;
+            }
+        }
+
         var confirmationCode = ConfirmationCode.New(code);
         try
         {

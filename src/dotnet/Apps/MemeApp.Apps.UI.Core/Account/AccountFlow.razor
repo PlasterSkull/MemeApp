@@ -58,6 +58,16 @@ else
     [Parameter] public Func<Task<AccountInteractionOutcome>>? OnResend { get; set; }
     [Parameter] public RenderFragment? RegistrationNotice { get; set; }
     [Parameter] public EventCallback OnStageChanged { get; set; }
+    [Parameter] public bool InitiallyAwaitingCode { get; set; }
+
+    protected override void OnInitialized()
+    {
+        _awaitingCode = InitiallyAwaitingCode;
+        if (_awaitingCode)
+        {
+            _status = "Найдено незавершённое подтверждение текущей сессии.";
+        }
+    }
 
     private Func<(string Login, string Email, string Password), Task>? RegistrationHandler =>
         OnRegister is null ? null : RegisterAsync;

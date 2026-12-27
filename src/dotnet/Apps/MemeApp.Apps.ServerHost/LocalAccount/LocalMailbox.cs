@@ -6,23 +6,12 @@ namespace MemeApp.Apps.ServerHost.LocalAccount;
 internal sealed class LocalMailbox : IMailSender
 {
     private readonly Lock _sync = new();
-    private readonly Dictionary<string, (string Code, long Revision)> _codes = new(StringComparer.OrdinalIgnoreCase);
-    private long _revision;
+    private readonly Dictionary<string, (string Code, Guid ChallengeId, bool Ready)> _codes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<Guid> _suppressed = [];
 
     public event Action? Changed;
 
-    public long Revision
-    {
-        get
-        {
-            lock (_sync)
-            {
-                return _revision;
-            }
-        }
-    }
-
-    public Task SendCodeAsync(Email recipient, ConfirmationCode code, CancellationToken cancellationToken)
+    public Task SendCodeAsync(Email recipient, ConfirmationCode code, Guid challengeId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!IsSyntheticAddress(recipient.Value))
@@ -32,14 +21,33 @@ internal sealed class LocalMailbox : IMailSender
 
         lock (_sync)
         {
-            _codes[recipient.Value] = (code.Value, ++_revision);
+            _codes[recipient.Value] = (code.Value, challengeId, false);
         }
 
         Changed?.Invoke();
         return Task.CompletedTask;
     }
 
-    public bool TryGetCodeAfter(string address, long minimumRevision, out string? code)
+    public Task MarkCodeReadyAsync(Guid challengeId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (_sync)
+        {
+            foreach (var address in _codes.Keys.ToArray())
+            {
+                var message = _codes[address];
+                if (message.ChallengeId == challengeId)
+                {
+                    _codes[address] = (message.Code, challengeId, true);
+                }
+            }
+        }
+
+        Changed?.Invoke();
+        return Task.CompletedTask;
+    }
+
+    public bool TryGetCode(string address, Guid challengeId, DateTime expiresAt, out string? code)
     {
         code = null;
         if (!IsSyntheticAddress(address))
@@ -49,7 +57,8 @@ internal sealed class LocalMailbox : IMailSender
 
         lock (_sync)
         {
-            if (!_codes.TryGetValue(address, out var message) || message.Revision <= minimumRevision)
+            if (expiresAt <= DateTime.UtcNow || _suppressed.Contains(challengeId) ||
+                !_codes.TryGetValue(address, out var message) || message.ChallengeId != challengeId || !message.Ready)
             {
                 return false;
             }
@@ -57,6 +66,43 @@ internal sealed class LocalMailbox : IMailSender
             code = message.Code;
             return true;
         }
+    }
+
+    public void Suppress(Guid challengeId)
+    {
+        lock (_sync)
+        {
+            _suppressed.Add(challengeId);
+        }
+
+        Changed?.Invoke();
+    }
+
+    public bool TrySuppress(string address, Guid challengeId, DateTime expiresAt)
+    {
+        lock (_sync)
+        {
+            if (expiresAt <= DateTime.UtcNow || _suppressed.Contains(challengeId) ||
+                !_codes.TryGetValue(address, out var message) || message.ChallengeId != challengeId || !message.Ready)
+            {
+                return false;
+            }
+
+            _suppressed.Add(challengeId);
+        }
+
+        Changed?.Invoke();
+        return true;
+    }
+
+    public void Allow(Guid challengeId)
+    {
+        lock (_sync)
+        {
+            _suppressed.Remove(challengeId);
+        }
+
+        Changed?.Invoke();
     }
 
     public static bool IsSyntheticAddress(string address) =>

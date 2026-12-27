@@ -1,18 +1,26 @@
 @using Microsoft.AspNetCore.Components
 @using Microsoft.AspNetCore.Components.Web
+@using ActualLab.Fusion
+@using MemeApp.Users.Core
 @implements IDisposable
 @inject LocalMailbox Mailbox
+@inject ISessionResolver SessionResolver
+@inject LocalPendingConfirmationReader PendingReader
 
 <label for="dev-mailbox">Синтетический адрес</label>
 <input id="dev-mailbox" @bind="_address" @bind:event="oninput" @bind:after="Clear" />
-<button type="button" @onclick="ReadMailbox">Посмотреть локальную почту</button>
+<button type="button" disabled="@_reading" @onclick="ReadMailboxAsync">Посмотреть локальную почту</button>
 @if (_code is not null)
 {
     <p>Локальный код: @_code</p>
 }
 else if (_searched)
 {
-    <p>Нового локального сообщения для текущего контекста не найдено.</p>
+    <p>Действующее локальное сообщение для этой сессии и адреса не найдено или срок его действия истёк.</p>
+}
+@if (_readFailed)
+{
+    <p role="alert">Не удалось проверить локальное сообщение.</p>
 }
 
 @code {
@@ -20,31 +28,102 @@ else if (_searched)
     private string? _code;
     private bool _searched;
     private bool _disposed;
-    private long _minimumRevision;
+    private bool _reading;
+    private bool _readFailed;
+    private CancellationTokenSource? _expiry;
+    private long _generation;
 
     protected override void OnInitialized()
     {
-        _minimumRevision = Mailbox.Revision;
         Mailbox.Changed += OnMailboxChanged;
     }
 
     public void ClearContext()
     {
-        _minimumRevision = Mailbox.Revision;
         Clear();
     }
 
     public void Clear()
     {
+        _generation++;
         _code = null;
         _searched = false;
+        _readFailed = false;
+        _expiry?.Cancel();
+        _expiry?.Dispose();
+        _expiry = null;
         StateHasChanged();
     }
 
-    private void ReadMailbox()
+    private async Task ReadMailboxAsync()
     {
-        _searched = true;
-        _code = Mailbox.TryGetCodeAfter(_address, _minimumRevision, out var code) ? code : null;
+        if (_reading)
+        {
+            return;
+        }
+
+        Clear();
+        var generation = _generation;
+        _reading = true;
+        var address = _address;
+        try
+        {
+            var session = await SessionResolver.GetSession();
+            var pending = await PendingReader.GetAsync(session);
+            if (generation != _generation || address != _address || _disposed)
+            {
+                return;
+            }
+
+            _searched = true;
+            if (pending is not null &&
+                string.Equals(address, pending.Address, StringComparison.OrdinalIgnoreCase) &&
+                Mailbox.TryGetCode(address, pending.ChallengeId, pending.ExpiresAt, out var code))
+            {
+                _code = code;
+                _expiry = new CancellationTokenSource();
+                _ = ClearAtExpiryAsync(pending.ExpiresAt, _expiry.Token);
+            }
+        }
+        catch (Exception)
+        {
+            if (!_disposed && generation == _generation)
+            {
+                _readFailed = true;
+            }
+        }
+        finally
+        {
+            _reading = false;
+        }
+    }
+
+    private async Task ClearAtExpiryAsync(DateTime expiresAt, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var delay = expiresAt - DateTime.UtcNow;
+            if (delay > TimeSpan.Zero)
+            {
+                await Task.Delay(delay, cancellationToken);
+            }
+
+            await InvokeAsync(() =>
+            {
+                if (!_disposed && !cancellationToken.IsCancellationRequested)
+                {
+                    Clear();
+                    _searched = true;
+                    StateHasChanged();
+                }
+            });
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
     }
 
     private void OnMailboxChanged() => _ = ClearAfterMailboxChangeAsync();
@@ -72,6 +151,8 @@ else if (_searched)
     public void Dispose()
     {
         _disposed = true;
+        _expiry?.Cancel();
+        _expiry?.Dispose();
         Mailbox.Changed -= OnMailboxChanged;
     }
 }

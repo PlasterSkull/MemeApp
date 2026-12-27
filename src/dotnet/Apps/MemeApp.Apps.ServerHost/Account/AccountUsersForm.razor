@@ -2,32 +2,100 @@
 @using ActualLab.Fusion
 @using ActualLab.Fusion.Authentication
 @using MemeApp.Apps.UI.Core.Account
+@using MemeApp.Apps.ServerHost.LocalAccount
+@using MemeApp.Users.Core
 @using Microsoft.AspNetCore.Components
 @inject ICommander Commander
 @inject ISessionResolver SessionResolver
 @inject IAuth Auth
+@inject IServiceProvider Services
 
-<AccountFlow OnRegister="RegisterAsync"
-             OnSignIn="_adapter.SignInAsync"
-             OnConfirm="_adapter.ConfirmAsync"
-             OnStageChanged="ClearRegistrationNotice">
-    <RegistrationNotice>
-        @if (_registrationEmailRejected)
-        {
-            <p role="alert">Для локальной регистрации используйте синтетический адрес example.invalid.</p>
-        }
-    </RegistrationNotice>
-</AccountFlow>
+@if (_restoring)
+{
+    <p role="status">Проверяется незавершённое подтверждение.</p>
+}
+else if (_restoreFailed)
+{
+    <p role="alert">Не удалось проверить незавершённое подтверждение.</p>
+}
+else
+{
+    <AccountFlow InitiallyAwaitingCode="_restored"
+                 OnRegister="RegisterAsync"
+                 OnSignIn="_adapter.SignInAsync"
+                 OnConfirm="ConfirmAsync"
+                 OnStageChanged="ClearRegistrationNotice">
+        <RegistrationNotice>
+            @if (_registrationEmailRejected)
+            {
+                <p role="alert">Для локальной регистрации используйте синтетический адрес example.invalid.</p>
+            }
+        </RegistrationNotice>
+    </AccountFlow>
+}
 
 @code {
     private AccountUsersAdapter _adapter = null!;
     private bool _registrationEmailRejected;
+    private bool _restoring = true;
+    private bool _restoreFailed;
+    private bool _restored;
+    private LocalPendingConfirmationReader? _pendingReader;
+    private LocalMailbox? _mailbox;
 
     [Parameter] public Func<string, bool>? RegistrationEmailAllowed { get; set; }
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
         _adapter = new AccountUsersAdapter(Commander, SessionResolver, Auth);
+        _pendingReader = Services.GetService<LocalPendingConfirmationReader>();
+        _mailbox = Services.GetService<LocalMailbox>();
+        try
+        {
+            if (_pendingReader is not null && _mailbox is not null && SessionResolver.HasSession)
+            {
+                var session = await SessionResolver.GetSession();
+                var pending = await _pendingReader.GetAsync(session);
+                if (pending is not null &&
+                    _mailbox.TryGetCode(pending.Address, pending.ChallengeId, pending.ExpiresAt, out _))
+                {
+                    _adapter.RestorePending(session, pending);
+                    _restored = true;
+                }
+            }
+        }
+        catch (Exception)
+        {
+            _restoreFailed = true;
+        }
+        finally
+        {
+            _restoring = false;
+        }
+    }
+
+    private async Task<AccountInteractionOutcome> ConfirmAsync(string code)
+    {
+        if (_pendingReader is null || _mailbox is null)
+        {
+            return await _adapter.ConfirmAsync(code);
+        }
+
+        var session = await SessionResolver.GetSession();
+        var pending = await _pendingReader.GetAsync(session);
+        if (pending is null ||
+            !_mailbox.TrySuppress(pending.Address, pending.ChallengeId, pending.ExpiresAt))
+        {
+            return AccountInteractionOutcome.Unknown;
+        }
+
+        var outcome = await _adapter.ConfirmAsync(code, _pendingReader);
+        if (outcome == AccountInteractionOutcome.Rejected)
+        {
+            _mailbox.Allow(pending.ChallengeId);
+        }
+
+        return outcome;
     }
 
     private void ClearRegistrationNotice() => _registrationEmailRejected = false;

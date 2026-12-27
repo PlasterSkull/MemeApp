@@ -15,6 +15,7 @@ public sealed class LocalAccountModule : ConfigurationModule
     public override void ConfigureServices(ModuleContext context)
     {
         context.Services.AddHttpContextAccessor();
+        context.Services.AddScoped<LocalPendingConfirmationReader>();
         context.Services.AddScoped<CircuitHandler, LocalSessionCircuitHandler>();
         context.Services.AddSingleton<LocalMailbox>();
         context.Services.AddSingleton<IMailSender>(provider => provider.GetRequiredService<LocalMailbox>());
