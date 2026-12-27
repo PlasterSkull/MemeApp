@@ -14,6 +14,9 @@ local Users operations and session-bearing commands are not a public API.
 - Specify fail-closed recovery after an unknown confirmation, fresh password
   and new code, device-local revocation, and server-enforced 30-day sliding
   inactivity and 90-day absolute limits.
+- Require per-operation reauthorization, durable issuance and recovery
+  identity, and whole-path handling of sensitive serialized data. The
+  implementation details and their security remain unverified.
 - Keep account routes, backend exposure and native handoff closed pending
   independent security review and the specific gates in the design.
 

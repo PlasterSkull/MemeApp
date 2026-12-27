@@ -20,6 +20,14 @@ success or delivery from a completed request alone.
 - **WHEN** an outcome is missing, unrecognized or cannot be trusted
 - **THEN** the client fails closed and does not present an authenticated state.
 
+#### Scenario: Issuance reply is lost
+- **WHEN** the response to a code issuance is lost or delivery is indeterminate
+- **THEN** the client does not claim delivery or blindly issue a replacement and recovery reconciles the original attempt.
+
+#### Scenario: Challenge replaced elsewhere
+- **WHEN** another accepted issuance replaces a pending challenge
+- **THEN** the replaced challenge cannot authenticate and the client receives no disclosure of another device's activity.
+
 ### Requirement: Trusted session binding
 The account boundary SHALL select and authorize the current session on the
 trusted side and SHALL NOT allow client-supplied session identity to select
@@ -28,6 +36,10 @@ another session for account commands.
 #### Scenario: Foreign session identifier
 - **WHEN** a request supplies a session identifier different from its trusted context
 - **THEN** the boundary rejects or ignores that identifier and does not act on the foreign session.
+
+#### Scenario: Reconnect or validator failure
+- **WHEN** a protected operation follows reconnect, revocation, expired authority, validator failure or replacement with a fresh session
+- **THEN** the operation requires a new authoritative check and cannot inherit the prior session's authorization.
 
 ### Requirement: Unknown confirmation recovery
 After an unknown confirmation outcome the client SHALL prohibit retrying that
@@ -39,8 +51,16 @@ new code after safe handling of the possibly authenticated session.
 - **THEN** the client remains unauthenticated and recovery remains blocked.
 
 #### Scenario: Delayed confirmation
-- **WHEN** the uncertain confirmation completes after recovery is requested
+- **WHEN** an uncertain confirmation attempts to commit after retirement takes effect
 - **THEN** it cannot authenticate the retired session or override the recovered session.
+
+#### Scenario: Confirmation wins the race
+- **WHEN** confirmation commits before retirement takes effect
+- **THEN** recovery revokes or isolates that exact session generation before allowing a fresh sign-in.
+
+#### Scenario: Recovery reply is lost
+- **WHEN** recovery commits but its response is lost or the host crashes
+- **THEN** repeating or reconciling recovery uses durable attempt state and cannot create an additional authenticated session.
 
 ### Requirement: Session lifetime and revocation
 The trusted boundary SHALL enforce a sliding 30-day inactivity limit and an
@@ -54,6 +74,22 @@ ordinary sign-out.
 #### Scenario: Device sign-out
 - **WHEN** one device signs out
 - **THEN** its session is revoked without signing out other device sessions.
+
+#### Scenario: Operation races revocation
+- **WHEN** revocation or expiry takes effect before a protected mutation's authorization commit
+- **THEN** that mutation cannot commit under the revoked or expired session.
+
+#### Scenario: Renewal or authority is uncertain
+- **WHEN** the trusted authority is unavailable or session status is indeterminate
+- **THEN** protected work is denied and renewal cannot revive that session.
+
+### Requirement: Sensitive data handling
+The account system SHALL protect session credentials, passwords and codes
+throughout command serialization, storage, logs, traces and retained exports.
+
+#### Scenario: Diagnostic capture
+- **WHEN** account commands or failures are recorded or exported
+- **THEN** sensitive values are not exposed and approved access and retention limits apply.
 
 ### Requirement: Exposure gate
 The account boundary SHALL remain unavailable publicly until its security and

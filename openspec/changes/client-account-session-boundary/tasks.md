@@ -3,17 +3,19 @@
 ## 1. Decisions and review gates
 
 - [ ] 1.1 Obtain independent security review of the proposed result mapping,
-  scoped session binding, cookie/circuit context and noninteractive fallback;
+  scoped session binding, each HTTP/circuit/reconnect operation, adapter
+  inventory and noninteractive fallback, including validator replacement;
   record findings and a decision for each before implementation.
 - [ ] 1.2 Design and review durable recovery fencing, transaction ordering,
-  cross-host races, session retirement and lost cleanup replies; record
-  invariants and fail-closed behavior before implementation.
+  attempt identity before issuance, challenge replacement, crash recovery,
+  cross-host races, session retirement and lost replies; record invariants
+  and fail-closed behavior before implementation.
 - [ ] 1.3 Agree qualifying activity, authentication clock origin, expiry
-  consistency and device-only revocation with the owner-selected 30/90 limits;
-  record the decisions without changing those limits.
+  consistency, external effects and device-only revocation with the
+  owner-selected 30/90 limits; record the decisions without changing limits.
 - [ ] 1.4 Review code-verifier, journal, throttling, error disclosure and mail
-  risks; record remediation and exposure prerequisites rather than claiming
-  protection from existing local-only implementation.
+  risks; inventory serialization, logs, traces, exports, backups and retention,
+  including sanitizer-off behavior, and record remediation and exposure gates.
 
 ## 2. Closed implementation, only after gates and explicit apply
 
@@ -30,14 +32,16 @@
 ## 3. Integration gates
 
 - [ ] 3.1 With separately authorized isolated services and synthetic data,
-  validate rejection, missing results, code issuance, interrupted confirmation,
-  delayed commit versus recovery, crash, two hosts, expiry and device logout;
-  record configuration, evidence and unresolved failures.
+  validate issuance reply loss, cross-device replacement, missing results,
+  both commit/recovery orderings, repeated recovery after lost replies, crash,
+  two hosts, reconnect, validator failure, expiry, concurrent revoke and
+  device logout; record configuration, evidence and unresolved failures.
 - [ ] 3.2 With explicit owner direction on tests, create or run only the
   authorized regression coverage; until then leave this task open.
 - [ ] 3.3 Review actual Web runtime, accessibility, CSP, CSRF, fixation,
-  trusted context, safe fallback and security; record independent findings
-  and keep routes closed until all applicable gates pass.
+  trusted context, safe fallback, sensitive logging and serialization with
+  sanitization enabled and disabled using synthetic data; record independent
+  findings and keep routes closed until all applicable gates pass.
 - [ ] 3.4 Select and separately review native browser-to-app handoff and
   platform binding before any MAUI authentication exposure; verify on
   authorized isolated devices and document unsupported targets.
