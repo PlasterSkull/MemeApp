@@ -69,7 +69,7 @@
 - [ ] 0.6 Prepare an opt-in local ServerHost composition for Users/Fusion,
   with an in-memory synthetic mailbox and a circuit-scoped session candidate.
 
-  Partial evidence: the separate experimental Web SDK host and linked sources
+  Earlier partial evidence: the separate experimental Web SDK host and linked sources
   have been replaced by an explicit `MEMEAPP_LOCAL_ACCOUNT_MODE=1` composition
   in ServerHost. It provides the local route `/__local_account` on a loopback
   listener and suppresses matching that route in the normal composition. The
@@ -82,6 +82,34 @@
   guard and its message, circuit session transfer and reconnect, Fusion journal
   confidentiality, database operations, mailbox behavior and end-to-end
   sign-in have not been runtime verified. No tests or services were run.
+
+  Later isolated manual evidence: ServerHost ran against newly created
+  PostgreSQL 16.11 and Valkey 8.1 containers with `network=none`, no published
+  ports, and an ephemeral loopback relay using `docker exec` into only those
+  containers. A temporary helper used EF `EnsureCreated` on the new database;
+  this does not verify a migration path. The guarded non-example.invalid
+  registration showed its explanation, created no user, and the explanation
+  disappeared when switching to sign-in. Adding the missing Razor event import
+  made the local mailbox button respond. A synthetic registration reached the
+  completed confirmation state, and a fresh browser session then reached the
+  completed sign-in confirmation state using the local mailbox. This is a
+  narrow manual observation, not proof of authoritative auth, security,
+  reconnect, expiration, logout, error recovery or production behavior.
+  Confirmation of registration also signed in its session; attempting a new
+  sign-in in that same session produced unknown, so the owner-selected
+  registration-followed-by-interactive-sign-in behavior remains unresolved.
+  Normal-host route suppression remains untested. No tests were run.
+
+  Created and retained resources: stopped containers
+  `ma44iso-641b12234ddd-pg` and `ma44iso-641b12234ddd-cache`, Docker volume
+  `8a36a4c035d7063295dc0005ed61ec901a9a248538f615e5ea5eaca6722ef2ab`,
+  and temporary helper, relay, manifests and host output under
+  `C:\Users\IvN\AppData\Local\Temp\opencode`, plus Orca isolated browser
+  profile `81a37aa5-561a-437c-96a0-6a1ba239bf14` and its diagnostic capture.
+  These may contain synthetic
+  account data or Fusion journal material; do not treat them as safe for
+  publication or remove them without permission. The temporary host and relay
+  were stopped; no pre-existing services were touched.
 
 ## 1. Decisions and review gates
 

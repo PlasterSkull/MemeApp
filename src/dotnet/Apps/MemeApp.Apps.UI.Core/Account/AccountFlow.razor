@@ -28,6 +28,7 @@ else
     </nav>
     @if (_registering)
     {
+        @RegistrationNotice
         <RegistrationForm OnSubmit="RegistrationHandler" ErrorMessage="@_message" />
     }
     else
@@ -50,6 +51,7 @@ else
     [Parameter] public Func<(string Identifier, string Password), Task<AccountInteractionOutcome>>? OnSignIn { get; set; }
     [Parameter] public Func<string, Task<AccountInteractionOutcome>>? OnConfirm { get; set; }
     [Parameter] public Func<Task<AccountInteractionOutcome>>? OnResend { get; set; }
+    [Parameter] public RenderFragment? RegistrationNotice { get; set; }
 
     private Func<(string Login, string Email, string Password), Task>? RegistrationHandler =>
         OnRegister is null ? null : RegisterAsync;

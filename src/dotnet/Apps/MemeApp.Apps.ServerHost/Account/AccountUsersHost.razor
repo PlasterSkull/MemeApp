@@ -8,14 +8,16 @@
 @inject ISessionResolver SessionResolver
 @inject IAuth Auth
 
-@if (_registrationEmailRejected)
-{
-    <p role="alert">Для локальной регистрации используйте синтетический адрес example.invalid.</p>
-}
-
 <AccountFlow OnRegister="RegisterAsync"
              OnSignIn="_adapter.SignInAsync"
-             OnConfirm="_adapter.ConfirmAsync" />
+             OnConfirm="_adapter.ConfirmAsync">
+    <RegistrationNotice>
+        @if (_registrationEmailRejected)
+        {
+            <p role="alert">Для локальной регистрации используйте синтетический адрес example.invalid.</p>
+        }
+    </RegistrationNotice>
+</AccountFlow>
 
 @code {
     private AccountUsersAdapter _adapter = null!;
