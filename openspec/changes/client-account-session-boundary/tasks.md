@@ -66,8 +66,9 @@
 
 ## Workflow follow-up
 
-- This is planning only; implementation requires a separate explicit apply
-  request and the decision/review gates above.
+- The internal unused enum is the only implemented part. Further implementation
+  requires its applicable explicit authorization and the decision/review gates
+  above; reassess the enum when the real adapter contract is reviewed.
 - No shared services, tests or production rollout are authorized by this plan.
 - Obtain independent review of the exact implementation SHA and the owner's
   personal approval before merging MA-44.

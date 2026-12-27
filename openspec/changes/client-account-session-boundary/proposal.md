@@ -36,6 +36,8 @@ not modify its requirements or make its internal enums an external contract.
 
 Client and Server design across UI.Core, ServerHost, Users and Fusion session
 composition; future native integration depends on a separately selected handoff.
-This is planning only, not a public API, implementation authorization, verified
-security or completion of MA-44. No tests or shared services are authorized by
-this proposal.
+The first limited apply added only an internal, unused outcome enum in UI.Core.
+The session boundary, outcome handling and integration remain proposed and
+unimplemented; this is not a public API, verified security or completion of
+MA-44. Further implementation remains subject to its stated gates and
+authorization. No tests or shared services are authorized by this proposal.

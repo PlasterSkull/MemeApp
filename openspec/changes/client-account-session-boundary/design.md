@@ -7,11 +7,24 @@ completion does not say whether a challenge was accepted. Users commands are
 registered as Fusion `RpcServiceMode.Local` and require a trusted `Session`.
 That registration alone does not establish that no other adapter or route can
 reach the commands; a complete exposure inventory remains a gate.
+The current ServerHost `Program.cs` selects `ServerInfrastructureModule` or
+`ServerStorageInfrastructureModule`, neither of which declares `UsersModule`.
+Separately, the repository contains a `ServerRootModule` that depends on
+`UsersModule`; `UsersModule` includes `MemeUserSettingsModule`, whose Fusion
+registration uses `AddServer`. The inspected Program does not select that root.
+This static observation neither proves all compositions safe nor authorizes
+enabling that root; inventory every actual entry point before exposure.
 Sign-up returns `AwaitingConfirmation`, `LoginOrEmailUnavailable` or
 `TryAgainLater`; sign-in returns `InvalidCredentials`,
 `AwaitingSignInConfirmation`, `AwaitingSignUpConfirmation` or `TryAgainLater`.
 The latter distinction determines which internal confirmation handler runs.
 Awaiting does not prove email delivery; the configured sender is a stub.
+
+The limited initial apply added an internal `AccountInteractionOutcome` enum
+in UI.Core. It has no consumer and does not implement a result contract,
+normalization, stage transition, attempt binding or authentication. Its value
+as a shared vocabulary depends on the later adapter and should be reassessed
+during that integration; it must not be exposed as an approved wire protocol.
 
 The centrally pinned Fusion 16.2.45 tag resolves to source commit
 `ee2af59fc5a09473bbedf244d53e36e46f5ae8c9` in the local official checkout.
@@ -52,7 +65,8 @@ including race-safe recovery and authoritative session limits.
 
 **Non-Goals:** Implement a public endpoint, select the native handoff, claim
 delivery, perform a security assessment, or resolve production storage and
-deployment. This plan alone does not authorize implementation.
+deployment. Apart from the separately authorized unused enum, this plan alone
+does not authorize implementation.
 
 ## Decisions
 
@@ -63,7 +77,11 @@ deployment. This plan alone does not authorize implementation.
    server-side and is never selected by a caller-provided enum. `Confirmed`
    requires a verified committed operation and authoritative current-session
    observation; a mere successful transport or local callback is not enough.
-   Invalid or unknown tags and interrupted requests map to `Unknown`.
+   The future adapter must validate both the numeric value and the operation
+   stage, map invalid, missing, out-of-stage or unknown tags and interrupted
+   requests to `Unknown`, and bind each result to the matching trusted attempt.
+   The current enum does none of this: `Unknown = 0` only defines its default,
+   and arbitrary unnamed integer values remain representable.
    Payloads contain no password, code, session identifier or exception text.
    Error text, enumeration resistance and rate-limit disclosure require review.
    Alternative: expose internal enums directly; rejected because they are
@@ -241,7 +259,7 @@ deployment. This plan alone does not authorize implementation.
 
 ## Migration Plan
 
-No schema migration, endpoint or rollout in this planning change. Future work
+No schema migration, endpoint or rollout in this partially applied change. Future work
 must specify deployment, existing-session handling, rollback and a safe isolated
 validation environment before implementation. Existing closed forms and local
 Users remain the fallback; rollback must not reopen an obsolete boundary.
