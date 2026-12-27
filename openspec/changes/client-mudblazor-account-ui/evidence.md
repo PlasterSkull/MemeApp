@@ -8,7 +8,8 @@
 - After replacing the confirmation form's two buttons with MudButton, the
   UI.Core `--no-restore` build succeeded with zero warnings and errors.
   Static inspection found no new route, server call or secret logging in that
-  component; interactive behavior remains to be inspected.
+  component; at that point interactive behavior had not yet been inspected.
+  The later synthetic interaction inspection is recorded below.
 - ServerHost restore and `--no-restore` build succeeded with zero warnings and
   errors after wiring the UI module and assets. Its generated static-asset
   endpoint manifest includes the MudBlazor CSS and JS routes. The host was not
@@ -54,3 +55,16 @@
   Invoke-WebRequest required an unavailable interactive prompt. No asset HTTP
   status is claimed. This synthetic host is neither actual ServerHost nor
   MAUI WebView and does not establish their runtime behavior or security.
+- After review of 624c4c8, the same separate loopback-only synthetic shell host
+  was restarted with its in-memory Data Protection repository. An isolated
+  browser displayed the shared home page and the inspected console was empty.
+  Separate curl HTTP requests to that host returned 200 for MudBlazor CSS
+  (`text/css`, 607935 bytes) and JS (`text/javascript`, 65783 bytes). The
+  browser network log returned no entries, so these requests do not prove
+  browser asset loading. The host and tab were stopped.
+- Actual ServerHost was not started: its real composition requires a Redis
+  connection string, and safe isolation from inherited configuration, service
+  access and Data Protection persistence was not established. Actual MAUI
+  hosts were not started because isolated device/application state and
+  production-equivalent WebView execution were not established within this
+  inspection. These limitations are not evidence of failure or security.
