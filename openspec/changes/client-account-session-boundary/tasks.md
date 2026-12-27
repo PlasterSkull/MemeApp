@@ -66,20 +66,22 @@
   two conditional database updates, exception propagation and concurrent
   behavior have not been executed against PostgreSQL. No tests were run.
 
-- [ ] 0.6 Prepare a separate local account host for Users/Fusion, with an
-  in-memory synthetic mailbox and a circuit-scoped session candidate.
+- [ ] 0.6 Prepare an opt-in local ServerHost composition for Users/Fusion,
+  with an in-memory synthetic mailbox and a circuit-scoped session candidate.
 
-  Partial evidence: LocalAccountHost builds with linked account component and
-  adapter sources rather than referencing the Web SDK ServerHost. It is not
-  attached to the solution or AppHost, and the existing host is unchanged.
-  The host uses an empty configuration, an explicit loopback listener and
-  explicit database and cache connection variables; these checks do not prove
-  that either resource is temporary or private. Do not run it until isolated
-  PostgreSQL and Redis instances are independently established. Circuit session
-  transfer and reconnect, Fusion journal confidentiality, actual database
-  operations, mailbox behavior and end-to-end sign-in remain unverified.
-  The mailbox only accepts example.invalid recipients, but this is not a
-  substitute for isolation of all database inputs and effects.
+  Partial evidence: the separate experimental Web SDK host and linked sources
+  have been replaced by an explicit `MEMEAPP_LOCAL_ACCOUNT_MODE=1` composition
+  in ServerHost. It provides the local route `/__local_account` on a loopback
+  listener and suppresses matching that route in the normal composition. The
+  dev component rejects a non-example.invalid registration address before
+  invoking the Users adapter and shows a local explanation; the mailbox also
+  rejects such addresses. Empty configuration and explicit connection strings
+  do not prove isolation: loopback and the database prefix do not establish that
+  PostgreSQL or Redis is temporary or private. Do not run this mode until
+  independently isolated resources are established. Route suppression, the
+  guard and its message, circuit session transfer and reconnect, Fusion journal
+  confidentiality, database operations, mailbox behavior and end-to-end
+  sign-in have not been runtime verified. No tests or services were run.
 
 ## 1. Decisions and review gates
 

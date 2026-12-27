@@ -5,7 +5,7 @@ using MemeApp.Infrastructure.Mail.Contracts;
 using MemeApp.Users.Core;
 using Microsoft.AspNetCore.Components.Server.Circuits;
 
-namespace MemeApp.Apps.LocalAccountHost;
+namespace MemeApp.Apps.ServerHost.LocalAccount;
 
 [DependsOn<MemeUserModule>]
 [DependsOn<RedisCacheModule>]

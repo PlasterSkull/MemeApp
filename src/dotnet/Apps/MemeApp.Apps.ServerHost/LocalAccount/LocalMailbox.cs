@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using MemeApp.Infrastructure.Mail.Contracts;
 using MemeApp.Users.Contracts;
 
-namespace MemeApp.Apps.LocalAccountHost;
+namespace MemeApp.Apps.ServerHost.LocalAccount;
 
 internal sealed class LocalMailbox : IMailSender
 {
@@ -26,6 +26,6 @@ internal sealed class LocalMailbox : IMailSender
         return IsSyntheticAddress(address) && _codes.TryGetValue(address, out code);
     }
 
-    private static bool IsSyntheticAddress(string address) =>
+    public static bool IsSyntheticAddress(string address) =>
         Email.Validate(address) && address.EndsWith("@example.invalid", StringComparison.OrdinalIgnoreCase);
 }

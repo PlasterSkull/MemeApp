@@ -1,6 +1,13 @@
 using ActualLab.Fusion;
 using MemeApp.Apps.ServerHost;
+using MemeApp.Apps.ServerHost.LocalAccount;
 using MemeApp.Common.HostModule;
+
+if (Environment.GetEnvironmentVariable("MEMEAPP_LOCAL_ACCOUNT_MODE") == "1")
+{
+    await LocalAccountBootstrap.RunAsync().ConfigureAwait(false);
+    return;
+}
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services
@@ -32,7 +39,15 @@ app.MapStaticAssets();
 app
     .MapRazorComponents<ServerRootComponent>()
     .AddInteractiveServerRenderMode()
-    .AddAdditionalAssemblies(typeof(MemeApp.Apps.UI.Core.App.AppModule).Assembly);
+    .AddAdditionalAssemblies(typeof(MemeApp.Apps.UI.Core.App.AppModule).Assembly)
+    .Add(endpoint =>
+    {
+        if (endpoint is RouteEndpointBuilder route &&
+            route.RoutePattern.RawText == "/__local_account")
+        {
+            endpoint.Metadata.Add(new SuppressMatchingMetadata());
+        }
+    });
 
 app.Run();
 

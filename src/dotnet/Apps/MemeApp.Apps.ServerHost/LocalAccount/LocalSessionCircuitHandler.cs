@@ -1,7 +1,7 @@
 using ActualLab.Fusion;
 using Microsoft.AspNetCore.Components.Server.Circuits;
 
-namespace MemeApp.Apps.LocalAccountHost;
+namespace MemeApp.Apps.ServerHost.LocalAccount;
 
 internal sealed class LocalSessionCircuitHandler(
     IHttpContextAccessor httpContextAccessor,

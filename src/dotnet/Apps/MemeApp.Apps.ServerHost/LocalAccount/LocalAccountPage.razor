@@ -1,6 +1,5 @@
 @using ActualLab.Fusion
 @using MemeApp.Apps.ServerHost.Account
-@using MemeApp.Apps.LocalAccountHost.Account
 @using Microsoft.AspNetCore.Components
 @inject ISessionResolver SessionResolver
 @inject LocalMailbox Mailbox
@@ -10,7 +9,7 @@
 
 @if (SessionResolver.HasSession)
 {
-    <AccountUsersHost />
+    <AccountUsersHost RegistrationEmailAllowed="LocalMailbox.IsSyntheticAddress" />
 }
 else
 {

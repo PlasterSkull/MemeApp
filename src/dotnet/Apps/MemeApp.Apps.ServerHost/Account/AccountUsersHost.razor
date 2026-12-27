@@ -3,19 +3,40 @@
 @using ActualLab.Fusion.Authentication
 @using MemeApp.Apps.ServerHost.Account
 @using MemeApp.Apps.UI.Core.Account
+@using Microsoft.AspNetCore.Components
 @inject ICommander Commander
 @inject ISessionResolver SessionResolver
 @inject IAuth Auth
 
-<AccountFlow OnRegister="_adapter.RegisterAsync"
+@if (_registrationEmailRejected)
+{
+    <p role="alert">Для локальной регистрации используйте синтетический адрес example.invalid.</p>
+}
+
+<AccountFlow OnRegister="RegisterAsync"
              OnSignIn="_adapter.SignInAsync"
              OnConfirm="_adapter.ConfirmAsync" />
 
 @code {
     private AccountUsersAdapter _adapter = null!;
+    private bool _registrationEmailRejected;
+
+    [Parameter] public Func<string, bool>? RegistrationEmailAllowed { get; set; }
 
     protected override void OnInitialized()
     {
         _adapter = new AccountUsersAdapter(Commander, SessionResolver, Auth);
+    }
+
+    private async Task<AccountInteractionOutcome> RegisterAsync((string Login, string Email, string Password) values)
+    {
+        _registrationEmailRejected = RegistrationEmailAllowed is not null && !RegistrationEmailAllowed(values.Email);
+        await InvokeAsync(StateHasChanged);
+        if (_registrationEmailRejected)
+        {
+            return AccountInteractionOutcome.Rejected;
+        }
+
+        return await _adapter.RegisterAsync(values);
     }
 }
