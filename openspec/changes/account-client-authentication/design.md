@@ -89,44 +89,16 @@ before real use. Offline behavior must not imply a new cache-access policy.
 
 ## Follow-up: MudBlazor and host integration
 
-The owner selected MudBlazor for the UI, but this closed stage does not yet depend
-on it. `Directory.Packages.props` lists version 9.4.0; a central version entry
-is not a package reference or proof of host setup. The locally cached 9.4.0
-package advertises net8.0, net9.0 and net10.0 assets, not a net11.0 asset;
-NuGet compatibility and actual execution in this solution remain unverified.
-UI.Core and the current ServerHost and NativeHost do not register Mud services
-or providers or include its assets.
+The first closed-form stage introduced no UI package or host wiring. The
+separate `client-mudblazor-account-ui` change subsequently references centrally
+pinned MudBlazor 9.4.0 in UI.Core, adds services, a shared theme provider and
+host CSS/JS, and adapts the closed confirmation form's buttons. It does not
+add an account route or connect backend operations.
 
-A subsequent integration should start with one real account form and a compact
-dialog using a selected package version, and update this change or a new
-OpenSpec change for the expanded host/dependency scope. It must account for
-service registration, interactive provider placement, CSS/JS and CSP in each
-host, choose either `MudForm` or `EditForm` deliberately, and verify Enter,
-async validation, accessibility and lifecycle in web and target MAUI hosts.
-The research snapshot describes a later MudBlazor development revision, so
-its behavior must not be assumed identical to 9.4.0. This is a proposed
-investigation, not a package upgrade, approved visual design or security gate.
-
-The smallest useful integration would:
-
-1. Reconcile this change's no-new-dependency and closed-host scope with the
-   desired integration before adding the central-version `MudBlazor` reference
-   to UI.Core. Restore/build against the actual 9.4.0 package; do not infer
-   compatibility from a later upstream development snapshot.
-2. Plan `AddMudServices`, the necessary interactive providers and the package
-   CSS/JS for both the ServerHost root and NativeHost's BlazorWebView host page.
-   Keep host-specific services out of UI.Core and avoid exposing any account
-   route or command.
-3. Adapt a single account form without changing the user validation contract,
-   busy behavior, cancellation/unknown-result handling or secret lifetime;
-   decide between `EditForm` and `MudForm` after verifying their 9.4.0 APIs.
-4. Inspect the resulting form and one compact dialog in an isolated browser
-   host, then verify resource loading, keyboard interaction, focus and error
-   handling in the actual web, Windows and Android hosts when authorized.
-   A synthetic callback does not validate account security or session recovery.
-
-This exceeds the current closed-form change's explicit no-host/no-dependency
-scope. A partial Mud component conversion without the host work would leave
-unconfigured runtime dependencies for future consumers rather than a usable
-integration. Exact provider placement and cross-platform behavior require
-design and verification, not assumptions based on compilation.
+The package supplies a net10.0 asset selected for net11.0; separate Web,
+Windows and Android builds and a synthetic browser inspection are recorded in
+that change's evidence. They do not establish actual ServerHost or MAUI WebView
+runtime compatibility, CSP, accessibility, security, safe noninteractive
+fallback or account integration. A compact dialog was not implemented or
+inspected. These checks and the security gates remain open; see the subsequent
+change for the precise evidence and limitations.

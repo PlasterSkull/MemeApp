@@ -45,3 +45,12 @@
 - Both changes passed strict OpenSpec validation and tracked changes passed
   git diff --check; no tests were modified or run. Independent review, actual
   host runtime, accessibility, CSP, security and owner approval remain open.
+- After review of bcb4265, a separate temporary loopback-only host rendered the
+  actual shared AppRouter, AppLayout and home page with Mud services and asset
+  references in an isolated browser profile; the home heading and closed
+  registration message appeared and the inspected browser console was empty.
+  Its Data Protection repository was in memory; the host and tab were stopped.
+  A separate PowerShell asset HTTP check failed before returning a status because
+  Invoke-WebRequest required an unavailable interactive prompt. No asset HTTP
+  status is claimed. This synthetic host is neither actual ServerHost nor
+  MAUI WebView and does not establish their runtime behavior or security.
