@@ -2,35 +2,63 @@
 @using ActualLab.Fusion
 @using MemeApp.Apps.UI.Core.App
 @using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Web
 @using Microsoft.Extensions.DependencyInjection
+@implements IDisposable
 @inject IServiceProvider Services
 
-@if (_localSessionReady)
+@if (_connecting)
 {
-    <p role="status">Локальная native-сессия подключена. Вход через браузер пока не подключён.</p>
+    <p role="status">Подключение анонимной локальной native-сессии…</p>
 }
-else if (_localSessionFailed)
+else if (_localSessionReady)
 {
-    <p role="alert">Не удалось подключить локальную native-сессию.</p>
+    <p role="status">Локальная native-сессия готова для анонимного режима. Вход через браузер пока не подключён.</p>
+}
+else if (_error is not null)
+{
+    <p role="alert">@_error</p>
+    <button type="button" @onclick="ConnectAsync">Повторить подключение</button>
 }
 
 <AppRouter />
 
 @code {
     private bool _localSessionReady;
-    private bool _localSessionFailed;
+    private bool _connecting;
+    private bool _disposed;
+    private string? _error;
+    private readonly CancellationTokenSource _lifetime = new();
 
     protected override async Task OnInitializedAsync()
     {
+        if (Services.GetService<NativeSessionManager>() is not null)
+        {
+            await ConnectAsync();
+        }
+    }
+
+    private async Task ConnectAsync()
+    {
         var manager = Services.GetService<NativeSessionManager>();
-        if (manager is null)
+        if (manager is null || _connecting || _disposed)
         {
             return;
         }
 
+        _connecting = true;
+        _localSessionReady = false;
+        _error = null;
+        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        attempt.CancelAfter(TimeSpan.FromSeconds(10));
         try
         {
-            var session = await manager.AcquireAsync(CancellationToken.None);
+            var session = await manager.AcquireAsync(attempt.Token).WaitAsync(attempt.Token);
+            if (_disposed || attempt.IsCancellationRequested)
+            {
+                return;
+            }
+
             var resolver = Services.GetRequiredService<ISessionResolver>();
             if (!resolver.HasSession)
             {
@@ -43,9 +71,31 @@ else if (_localSessionFailed)
 
             _localSessionReady = true;
         }
+        catch (OperationCanceledException) when (_disposed)
+        {
+        }
+        catch (OperationCanceledException) when (attempt.IsCancellationRequested)
+        {
+            _error = "Не удалось вовремя подключить локальную native-сессию. Проверьте сервер и повторите.";
+        }
+        catch (NativeSessionStorageException)
+        {
+            _error = "Не удалось прочитать или сохранить локальную native-сессию. Сохранённая запись не удалялась.";
+        }
         catch (Exception)
         {
-            _localSessionFailed = true;
+            _error = "Не удалось подключить анонимную локальную native-сессию. Проверьте сервер и повторите.";
         }
+        finally
+        {
+            _connecting = false;
+        }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
     }
 }

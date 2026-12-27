@@ -333,6 +333,22 @@
   SecureStorage entry and browser/WebView data were not removed; retained
   artifacts can contain synthetic session or journal material.
 
+  Native retry follow-up: the local anonymous connection displays progress,
+  limits an attempt to ten seconds, offers a retry without restarting the
+  component, and cancels its wait when the component is disposed. Storage
+  errors and malformed stored values show an error without automatically
+  deleting the saved entry; a native session is not browser sign-in.
+  Windows and Android builds succeeded without warnings. A manual Windows
+  run using the earlier isolated synthetic resources observed an offline
+  connection error, then after a loopback-only relay was restored a retry
+  reached the anonymous-ready status without an extra server session.
+  The cancelled underlying platform storage operation, disposal during a
+  pending request, corrupted secure storage and Android runtime were not
+  separately exercised; no tests ran. Additional retained artifacts include
+  `ma44-native-retry-port.txt`, `ma44-native-retry-debug-port*.txt`,
+  `ma44-native-retry-relay.py`, `ma44-native-retry-cdp.js`, and retry output
+  files in `ma44-native-win-6fa0` under the opencode temp directory.
+
 ## 1. Decisions and review gates
 
 - [ ] 1.1 Obtain independent security review of the proposed result mapping,
