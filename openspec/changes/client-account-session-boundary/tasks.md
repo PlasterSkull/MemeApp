@@ -157,6 +157,38 @@
   These may contain sensitive synthetic account or journal material and were
   not deleted; the host and relay were stopped.
 
+  Local mailbox follow-up: the displayed code is cleared as the address is
+  edited, on any new local mailbox message, and when local sign-out is
+  initiated; a Fusion-observed authentication context change recreates the
+  panel. The mailbox assigns in-memory message revisions and the panel shows
+  only messages newer than its context baseline, so reopening after sign-out
+  or a remount does not redisplay an older code. This deliberately prevents
+  reading a still-valid message issued before the panel mounted, including
+  after a reload; recovery for that situation is not implemented. Notification
+  and display are asynchronous and are not an attempt-binding or security
+  boundary.
+
+  In a local manual run against newly created network-none PostgreSQL and
+  Valkey, synthetic code display disappeared after an address edit, another
+  circuit's new message, and sign-out; reopening after sign-out or remount did
+  not redisplay the previous message. A new message for the same synthetic
+  address after the context reset was then displayed and its confirmation
+  reached the observed signed-in state; its code disappeared on that state
+  change. Different-address notification was observed while a code was
+  visible; same-address replacement while a code was visibly open, concurrent
+  delivery and reconnect were not separately verified. A temporary diagnostic
+  run enabled detailed circuit errors before entering account data, then the
+  setting was removed. No automated tests were added or run.
+
+  Additional retained resources: stopped network-none containers
+  `ma44iso-8238ef98afe3-pg` and `ma44iso-8238ef98afe3-cache`, Docker volume
+  `53a812bdc2d1cd192f857d3ae4db363df2d5be8a39d1910481dfb12e47e51c03`,
+  isolated Orca profiles `bad108a2-c5a9-4e48-850c-9664d6dca6b9` and
+  `58498fb1-7862-4b4d-ba4f-457e2b70149b`, plus the temporary relay manifest
+  and host outputs in the opencode temp directory. These may contain sensitive
+  synthetic or journal material and were not deleted; the host and relay were
+  stopped and earlier resources were left untouched.
+
 ## 1. Decisions and review gates
 
 - [ ] 1.1 Obtain independent security review of the proposed result mapping,

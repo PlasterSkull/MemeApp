@@ -5,7 +5,6 @@
 @using Microsoft.AspNetCore.Components
 @using Microsoft.AspNetCore.Components.Web
 @inject ISessionResolver SessionResolver
-@inject LocalMailbox Mailbox
 @inject ICommander Commander
 
 <h1>Локальная разработка аккаунтов</h1>
@@ -26,22 +25,10 @@ else
     <p role="alert">Не удалось подтвердить локальный выход.</p>
 }
 
-<label for="dev-mailbox">Синтетический адрес</label>
-<input id="dev-mailbox" @bind="_address" />
-<button type="button" @onclick="ReadMailbox">Посмотреть локальную почту</button>
-@if (_code is not null)
-{
-    <p>Локальный код: @_code</p>
-}
-else if (_searched)
-{
-    <p>Локальное сообщение не найдено.</p>
-}
+<LocalMailboxContext @ref="_mailboxContext" />
 
 @code {
-    private string _address = "";
-    private string? _code;
-    private bool _searched;
+    private LocalMailboxContext? _mailboxContext;
     private bool _signingOut;
     private bool _signOutFailed;
 
@@ -54,6 +41,7 @@ else if (_searched)
 
         _signingOut = true;
         _signOutFailed = false;
+        _mailboxContext?.Clear();
         try
         {
             var session = await SessionResolver.GetSession();
@@ -69,9 +57,4 @@ else if (_searched)
         }
     }
 
-    private void ReadMailbox()
-    {
-        _searched = true;
-        _code = Mailbox.TryGetCode(_address, out var code) ? code : null;
-    }
 }

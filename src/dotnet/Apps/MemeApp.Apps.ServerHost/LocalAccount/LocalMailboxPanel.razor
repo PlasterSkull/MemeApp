@@ -1,0 +1,77 @@
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Web
+@implements IDisposable
+@inject LocalMailbox Mailbox
+
+<label for="dev-mailbox">Синтетический адрес</label>
+<input id="dev-mailbox" @bind="_address" @bind:event="oninput" @bind:after="Clear" />
+<button type="button" @onclick="ReadMailbox">Посмотреть локальную почту</button>
+@if (_code is not null)
+{
+    <p>Локальный код: @_code</p>
+}
+else if (_searched)
+{
+    <p>Нового локального сообщения для текущего контекста не найдено.</p>
+}
+
+@code {
+    private string _address = "";
+    private string? _code;
+    private bool _searched;
+    private bool _disposed;
+    private long _minimumRevision;
+
+    protected override void OnInitialized()
+    {
+        _minimumRevision = Mailbox.Revision;
+        Mailbox.Changed += OnMailboxChanged;
+    }
+
+    public void ClearContext()
+    {
+        _minimumRevision = Mailbox.Revision;
+        Clear();
+    }
+
+    public void Clear()
+    {
+        _code = null;
+        _searched = false;
+        StateHasChanged();
+    }
+
+    private void ReadMailbox()
+    {
+        _searched = true;
+        _code = Mailbox.TryGetCodeAfter(_address, _minimumRevision, out var code) ? code : null;
+    }
+
+    private void OnMailboxChanged() => _ = ClearAfterMailboxChangeAsync();
+
+    private async Task ClearAfterMailboxChangeAsync()
+    {
+        try
+        {
+            await InvokeAsync(() =>
+            {
+                if (!_disposed)
+                {
+                    Clear();
+                }
+            });
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (InvalidOperationException) when (_disposed)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        Mailbox.Changed -= OnMailboxChanged;
+    }
+}
