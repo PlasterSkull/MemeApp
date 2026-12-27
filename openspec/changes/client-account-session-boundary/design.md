@@ -147,8 +147,10 @@ deployment. This plan alone does not authorize implementation.
    garbage-collect them or enable the feature.
 
    Start/issuance also needs an operation identity persisted before side
-   effects: a lost response must reconcile the same attempt, not blindly
-   reissue or claim delivery. Persist no raw password or code in that record.
+   effects: a lost response requires reconciliation of the same attempt when
+   possible, not blind reissuance or a delivery claim. If reconciliation is
+   impossible, the attempt remains blocked pending proven retirement. Persist
+   no raw password or code in that record.
    Current sign-in can replace a same-purpose challenge for the same user or
    session; another device's new challenge can therefore invalidate this one.
    A replaced, stale, expired or uncertain challenge returns a generic safe
@@ -166,16 +168,21 @@ deployment. This plan alone does not authorize implementation.
    session creation, on the trusted side for every protected operation;
    never extend the absolute deadline. Define qualifying activity, clock,
    clock-skew policy, renew threshold and cross-host consistency before
-   implementation. Candidate policy for review: use the durable database
-   authoritative current time read after acquiring the session serialization
-   lock (not a transaction-start timestamp that can be stale), set the
-   candidate immutable absolute start at the final pre-commit authorization
-   check for the first successful authentication of that generation, and
-   count only successfully authorized user-initiated protected operations as
-   activity; polling, reconnect, failed requests and renewal do not count.
-   No grace period extends either deadline. Clock health and database failover
-   semantics must be checked; persisted activity never moves backward and
-   ambiguous or backward time fails closed.
+   implementation. The delegated working decision is to read PostgreSQL
+   `clock_timestamp()` as `t` after acquiring the agreed locks, including the
+   session-generation serialization lock. For an existing authenticated
+   generation, deny if state or clock is invalid, unavailable, indeterminate
+   or regresses, or if `t >= min(lastActivity + 30 days, authOrigin + 90 days)`.
+   Set both immutable `authOrigin` and initial `lastActivity` for a new
+   authenticated generation to `t` at its last check before successful commit;
+   this is not the exact commit time and can precede it substantially.
+   Update `lastActivity` only within a successfully committed transaction for
+   a qualifying user-initiated protected operation; polling, reconnect,
+   failures and renewal alone do not count. An uncertain commit is reconciled
+   against durable state and never assumed successful. No grace period extends
+   either deadline. Clock health and database failover semantics must be
+   checked; persisted activity never moves backward and ambiguous or backward
+   time fails closed.
    Expired, revoked, unavailable or indeterminate state fails
    closed. Renewal must not resurrect a revoked/expired session. Ordinary
    sign-out revokes only the currently bound device session and clears relevant
@@ -183,14 +190,14 @@ deployment. This plan alone does not authorize implementation.
    mutation, renewal, expiry and revoke share a durable session-generation
    check and serialization point: if revoke wins before the checked mutation,
    the later mutation cannot commit; if a mutation commits first, revocation
-   blocks later commits. The candidate deadline rule checks current trusted
+   blocks later commits. The working deadline rule checks current trusted
    time after locks immediately before authorizing the final durable mutation:
    if at or past a deadline, deny; a transaction admitted before the deadline
    can commit after it because this check is not a commit timestamp. Strict
    commit-before-deadline cannot be claimed from such a check alone; operations
-   requiring that guarantee remain closed until demonstrated. The candidate
-   90-day origin is slightly earlier than commit, not the exact commit
-   instant; its product interpretation requires owner approval before exposure.
+   requiring that guarantee remain closed until demonstrated. The pre-commit
+   origin is conservative and may substantially precede commit; the delegated
+   decision does not claim exact commit-time enforcement.
    For external effects that cannot share that transaction, a reviewed
    downstream fencing protocol is required or the operation remains closed.
    In particular the distinct MemesDbContext is not covered by a Users
@@ -229,8 +236,8 @@ deployment. This plan alone does not authorize implementation.
 - [Availability versus privacy in rejection messages] -> Define safe external
   mapping and rate limits during security review, not by exposing local enums.
 - [30/90 policy conflicts with restoration or background activity] -> Owner
-  selected limits remain fixed; qualifying activity and start time need
-  explicit review rather than silently changing the policy.
+  selected limits remain fixed; verify the delegated pre-commit admission and
+  activity model, including its conservative origin and post-deadline commit.
 
 ## Migration Plan
 
@@ -244,11 +251,8 @@ Users remain the fallback; rollback must not reopen an obsolete boundary.
 - Prove Users-only shared context/shard, account-first ordering, nested
   transaction rollback and replay/journal semantics; select an alternative
   or keep the boundary closed if they cannot be demonstrated.
-- Decide with the owner whether a conservative pre-commit 90-day origin and
-  admission-before-deadline, potentially commit-after-deadline semantics
-  satisfy the selected policy; strict commit-time enforcement is not proven.
-- Review qualifying activity, clock-health handling, no-grace policy and
-  concurrent multi-host renewal against the owner's 30/90 requirements.
+- Verify clock health, no-grace policy and concurrent multi-host renewal for
+  the delegated 30/90 model; strict commit-time enforcement is not claimed.
 - Review external error granularity, privacy, throttling and mail delivery.
 - Select native handoff and platform binding separately. These are explicit
   blockers to implementation or exposure, not implied approvals.

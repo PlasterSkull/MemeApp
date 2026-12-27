@@ -11,10 +11,9 @@
   cross-host races, session retirement and lost replies; verify same Users
   operation scope and shard, account-first lock order, nested rollback,
   retries and journal behavior and record fail-closed invariants.
-- [ ] 1.3 Agree qualifying activity, authentication clock origin, expiry
-  consistency, external effects and device-only revocation with the
-  owner-selected 30/90 limits; obtain owner decision on pre-commit origin and
-  admission-versus-commit deadline semantics, including clock failover.
+- [ ] 1.3 Review and verify the delegated pre-commit origin, deadline admission,
+  qualifying activity, clock failover, external effects and device-only
+  revocation against the owner-selected 30/90 limits; record results.
 - [ ] 1.4 Review code-verifier, journal, throttling, error disclosure and mail
   risks; inventory serialization, logs, traces, exports, backups and retention,
   including sanitizer-off behavior, and record remediation and exposure gates.

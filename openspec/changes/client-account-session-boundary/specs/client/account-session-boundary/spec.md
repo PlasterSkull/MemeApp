@@ -22,7 +22,7 @@ success or delivery from a completed request alone.
 
 #### Scenario: Issuance reply is lost
 - **WHEN** the response to a code issuance is lost or delivery is indeterminate
-- **THEN** the client does not claim delivery or blindly issue a replacement and recovery reconciles the original attempt.
+- **THEN** the client does not claim delivery or blindly issue a replacement, and the original attempt is reconciled if possible or remains blocked.
 
 #### Scenario: Delivery cannot be reconciled
 - **WHEN** the outcome of dispatch cannot be determined
@@ -81,7 +81,19 @@ ordinary sign-out.
 
 #### Scenario: Deadline crosses during a transaction
 - **WHEN** a protected mutation is authorized before its deadline but might commit after it
-- **THEN** its admission and commit semantics remain closed until the owner and security review approve the documented policy.
+- **THEN** the admitted transaction may commit after the deadline, while a new operation at or after the deadline is denied.
+
+#### Scenario: New authenticated generation
+- **WHEN** the first authentication for a new generation commits
+- **THEN** its absolute origin and initial activity are the same trusted time from the final locked check before that commit.
+
+#### Scenario: Failed or uncertain activity
+- **WHEN** a qualifying operation fails or its commit outcome is unknown
+- **THEN** failure does not extend activity and an unknown commit is reconciled from durable state rather than assumed successful.
+
+#### Scenario: Invalid clock
+- **WHEN** trusted time is unavailable, indeterminate or regresses
+- **THEN** protected work is denied.
 
 #### Scenario: Device sign-out
 - **WHEN** one device signs out
