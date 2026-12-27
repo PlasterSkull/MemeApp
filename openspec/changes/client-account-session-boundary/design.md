@@ -38,11 +38,19 @@ A subsequent closed-dev step adds a non-routable `AccountUsersHost` and
 `AccountUsersAdapter` to ServerHost. The adapter uses the existing Fusion
 commander, requires an initialized scoped session resolver, preserves
 registration-versus-sign-in confirmation purpose and checks Fusion `IAuth`
-after a completed confirmation. It is not registered, mounted or routed by
-the current host. `IAuth` is a computed service, so this observation is not
+after a completed confirmation. At that step it was not mounted or routed;
+later an opt-in local ServerHost composition mounted it on a local route.
+`IAuth` is a computed service, so this observation is not
 proof of authoritative freshness or security. The adapter has no resend
 operation, no durable recovery or 30/90 enforcement; the mail sender is
-still a stub. Its actual Users/Fusion interaction is unverified.
+still a stub in the normal composition. A later isolated manual run exercised
+selected Users/Fusion paths, not the remaining security and lifecycle gates.
+The owner's choice is immediate sign-in following successful registration
+confirmation, with no second password or code, and session retention subject
+to the selected policy. The local adapter observes the current session before
+showing the form and can report an already-signed-in outcome if the session
+becomes authenticated before a start operation; cached `IAuth` is not proof of
+authoritative security or correct policy enforcement.
 
 For the closed dev flow, a `ConfirmationCodeRejectedException` distinguishes
 one narrow mismatch path: the independent failed-attempt decrement completed

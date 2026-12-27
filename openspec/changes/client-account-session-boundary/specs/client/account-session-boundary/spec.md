@@ -16,6 +16,14 @@ success or delivery from a completed request alone.
 - **WHEN** a start operation is accepted for confirmation
 - **THEN** the client requests a code without claiming it was delivered or that authentication succeeded.
 
+#### Scenario: Registration confirmation succeeds
+- **WHEN** registration confirmation succeeds and the current session is authenticated
+- **THEN** the user is signed in without another password or confirmation code, and the session is retained according to the session policy.
+
+#### Scenario: Current session is already signed in
+- **WHEN** the current session is positively observed as authenticated
+- **THEN** the client presents the current signed-in state or enters the application rather than reporting an unknown outcome.
+
 #### Scenario: Unrecognized outcome
 - **WHEN** an outcome is missing, unrecognized or cannot be trusted
 - **THEN** the client fails closed and does not present an authenticated state.

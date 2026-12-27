@@ -95,9 +95,11 @@
   completed sign-in confirmation state using the local mailbox. This is a
   narrow manual observation, not proof of authoritative auth, security,
   reconnect, expiration, logout, error recovery or production behavior.
-  Confirmation of registration also signed in its session; attempting a new
-  sign-in in that same session produced unknown, so the owner-selected
-  registration-followed-by-interactive-sign-in behavior remains unresolved.
+  Confirmation of registration also signed in its session, matching the
+  owner's choice of immediate sign-in without another password or code.
+  The earlier statement that the owner wanted another interactive sign-in was
+  incorrect. Attempting a new sign-in in that same session produced unknown;
+  retaining the session after restart has not been established.
   Normal-host route suppression remains untested. No tests were run.
 
   Created and retained resources: stopped containers
@@ -110,6 +112,28 @@
   account data or Fusion journal material; do not treat them as safe for
   publication or remove them without permission. The temporary host and relay
   were stopped; no pre-existing services were touched.
+
+  Follow-up isolated manual observation: after a rejected non-synthetic
+  registration address, switching to sign-in and back removed the old
+  explanation. A new synthetic registration and its confirmation reached the
+  completed state; reloading the same browser session showed the already
+  signed-in message without another password or code. After restarting only
+  ServerHost, with PostgreSQL and Valkey still running and the browser cookie
+  retained, the message was observed again on the new loopback port. This is
+  one local host-restart observation using Fusion's cached `IAuth`, not proof
+  of authoritative authentication, browser or device restart, expiry, logout,
+  reconnect, or the required 30/90 policy. The submit-time already-signed-in
+  outcome was not separately exercised, and normal-host route suppression
+  remains untested. No tests were run.
+
+  Additional retained resources: stopped network-none containers
+  `ma44iso-8ead64de533d-pg` and `ma44iso-8ead64de533d-cache`, Docker volume
+  `69e427278c1ffb4a4037c4451a6097d544481576b4c81bf2773b0a403c728e99`,
+  isolated Orca browser profile `529ae883-336c-43ba-beb1-236aa2e48ef6`,
+  and temporary relay manifest and host output under the same opencode
+  temporary directory. They may contain synthetic sensitive or journal
+  material and are not for publication; they were not deleted. The host,
+  relay and new containers were stopped, leaving earlier resources untouched.
 
 ## 1. Decisions and review gates
 

@@ -22,7 +22,12 @@ internal sealed class AccountUsersAdapter(
             return AccountInteractionOutcome.Rejected;
         }
 
-        var session = await BeginAsync().ConfigureAwait(false);
+        var (session, alreadySignedIn) = await BeginAsync().ConfigureAwait(false);
+        if (alreadySignedIn)
+        {
+            return AccountInteractionOutcome.AlreadySignedIn;
+        }
+
         if (session is null)
         {
             return AccountInteractionOutcome.Unknown;
@@ -53,7 +58,12 @@ internal sealed class AccountUsersAdapter(
             return AccountInteractionOutcome.Rejected;
         }
 
-        var session = await BeginAsync().ConfigureAwait(false);
+        var (session, alreadySignedIn) = await BeginAsync().ConfigureAwait(false);
+        if (alreadySignedIn)
+        {
+            return AccountInteractionOutcome.AlreadySignedIn;
+        }
+
         if (session is null)
         {
             return AccountInteractionOutcome.Unknown;
@@ -125,11 +135,23 @@ internal sealed class AccountUsersAdapter(
             : AccountInteractionOutcome.Unknown;
     }
 
-    private async Task<Session?> BeginAsync()
+    public async Task<bool> IsAlreadySignedInAsync()
+    {
+        if (!sessionResolver.HasSession)
+        {
+            return false;
+        }
+
+        var session = await sessionResolver.GetSession().ConfigureAwait(false);
+        var info = await auth.GetAuthInfo(session).ConfigureAwait(false);
+        return info?.IsAuthenticated() == true;
+    }
+
+    private async Task<(Session? Session, bool AlreadySignedIn)> BeginAsync()
     {
         if (_blocked || _purpose != ConfirmationPurpose.None || !sessionResolver.HasSession)
         {
-            return null;
+            return (null, false);
         }
 
         _blocked = true;
@@ -139,7 +161,7 @@ internal sealed class AccountUsersAdapter(
         var info = await auth
             .GetAuthInfo(session)
             .ConfigureAwait(false);
-        return info?.IsAuthenticated() == true ? null : session;
+        return info?.IsAuthenticated() == true ? (null, true) : (session, false);
     }
 
     private AccountInteractionOutcome AwaitCode(Session session, ConfirmationPurpose purpose)

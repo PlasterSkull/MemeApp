@@ -10,7 +10,11 @@ else if (_attemptsExhausted)
 }
 else if (_completed)
 {
-    <p role="status">Подтверждение обработано. Состояние входа определяется приложением.</p>
+    <p role="status">Подтверждение выполнено. Вы вошли в текущей сессии.</p>
+}
+else if (_alreadySignedIn)
+{
+    <p role="status">В текущей сессии уже выполнен вход.</p>
 }
 else if (_awaitingCode)
 {
@@ -41,6 +45,7 @@ else
     private bool _registering;
     private bool _awaitingCode;
     private bool _completed;
+    private bool _alreadySignedIn;
     private bool _blocked;
     private bool _attemptsExhausted;
     private bool _busy;
@@ -52,6 +57,7 @@ else
     [Parameter] public Func<string, Task<AccountInteractionOutcome>>? OnConfirm { get; set; }
     [Parameter] public Func<Task<AccountInteractionOutcome>>? OnResend { get; set; }
     [Parameter] public RenderFragment? RegistrationNotice { get; set; }
+    [Parameter] public EventCallback OnStageChanged { get; set; }
 
     private Func<(string Login, string Email, string Password), Task>? RegistrationHandler =>
         OnRegister is null ? null : RegisterAsync;
@@ -64,21 +70,31 @@ else
 
     private Func<Task>? ResendHandler => OnResend is null ? null : ResendAsync;
 
-    private void ShowSignIn()
+    private async Task ShowSignIn()
     {
         if (!_busy)
         {
+            var changed = _registering;
             _registering = false;
             _message = null;
+            if (changed)
+            {
+                await OnStageChanged.InvokeAsync();
+            }
         }
     }
 
-    private void ShowRegistration()
+    private async Task ShowRegistration()
     {
         if (!_busy)
         {
+            var changed = !_registering;
             _registering = true;
             _message = null;
+            if (changed)
+            {
+                await OnStageChanged.InvokeAsync();
+            }
         }
     }
 
@@ -108,7 +124,7 @@ else
 
     private async Task RunAsync(Func<Task<AccountInteractionOutcome>> callback, bool isConfirmation)
     {
-        if (_busy || _blocked || _attemptsExhausted || _completed)
+        if (_busy || _blocked || _attemptsExhausted || _completed || _alreadySignedIn)
         {
             return;
         }
@@ -134,6 +150,9 @@ else
                     break;
                 case AccountInteractionOutcome.Confirmed when isConfirmation:
                     _completed = true;
+                    break;
+                case AccountInteractionOutcome.AlreadySignedIn when !isConfirmation && !_awaitingCode:
+                    _alreadySignedIn = true;
                     break;
                 case AccountInteractionOutcome.AttemptsExhausted when isConfirmation:
                     _attemptsExhausted = true;

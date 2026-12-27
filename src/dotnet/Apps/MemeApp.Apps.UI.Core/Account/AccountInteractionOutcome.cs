@@ -8,4 +8,5 @@ public enum AccountInteractionOutcome
     RetryLater = 3,
     Confirmed = 4,
     AttemptsExhausted = 5,
+    AlreadySignedIn = 6,
 }
