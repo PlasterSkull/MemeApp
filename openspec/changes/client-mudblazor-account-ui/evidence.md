@@ -68,3 +68,17 @@
   hosts were not started because isolated device/application state and
   production-equivalent WebView execution were not established within this
   inspection. These limitations are not evidence of failure or security.
+- A subsequent read-only inspection of the existing Debug build outputs found
+  MudBlazor.min.css (607935 bytes) and MudBlazor.min.js (65783 bytes) in the
+  Windows NativeHost output's wwwroot and in the signed Android APK under
+  assets/wwwroot. This establishes packaging presence only, not installation,
+  WebView resource loading, execution or device compatibility.
+- ServerHost's normal launch profiles use Development and fixed host/ports;
+  its cache module requires a configured Redis endpoint. Using a fresh
+  isolated Windows account or VM with a controlled environment and
+  loopback-only synthetic dependencies may permit further inspection, but
+  neither isolation nor a disposable dependency was established here.
+  Windows Sandbox's executable was present, but checking whether its optional
+  feature was enabled required elevation; no sandbox or device was launched
+  and no feature, network setting or existing state was changed. A disposable
+  MAUI environment must also isolate OS application and WebView user data.
