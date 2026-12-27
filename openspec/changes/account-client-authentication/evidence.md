@@ -13,9 +13,17 @@
   cancelled returned tasks are intended to map to an unknown-result message.
   The host must return the actual task and not suppress its cancellation;
   this contract and parent re-render behavior are not runtime-verified.
-- Source inspection shows validation returns before clearing the unknown-outcome
-  warning for an invalid submission. A new valid callback or resend clears
-  that warning; the host remains responsible for the recovery flow.
+- Before the confirmation-lock follow-up, source inspection showed that an
+  invalid submission retained the unknown-outcome warning, while a later
+  valid callback or resend cleared it. This is historical for confirmation:
+  the current component blocks both actions after a thrown or cancelled
+  callback. Registration and sign-in still clear their warning on a new valid
+  callback. The host remains responsible for recovery.
+- The confirmation lock is local to the component instance and resets on
+  remount. A callback that completes normally while the host supplies an
+  `ErrorMessage` does not activate that lock, even if the host considers the
+  outcome uncertain. A future integration needs an explicit typed outcome and
+  trusted host/server recovery state; this form is not a security boundary.
 - Error messages supplied by a future host must not contain credentials,
   codes, session identifiers or raw exception details.
 - At initial commit `2fdc5f9679acee45f5c7d558c4eb1548fe2630b2`, with
