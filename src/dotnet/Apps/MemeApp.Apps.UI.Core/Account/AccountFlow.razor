@@ -1,0 +1,185 @@
+@using Microsoft.AspNetCore.Components
+
+@if (_blocked)
+{
+    <p role="alert">Результат действия неизвестен. Для продолжения потребуется новый вход с паролем и новым кодом. Безопасное восстановление пока недоступно.</p>
+}
+else if (_attemptsExhausted)
+{
+    <p role="alert">Попытки ввода кода исчерпаны. Потребуется новый вход с паролем и новым кодом. Безопасное восстановление пока недоступно.</p>
+}
+else if (_completed)
+{
+    <p role="status">Подтверждение обработано. Состояние текущей сессии проверяется отдельно.</p>
+}
+else if (_alreadySignedIn)
+{
+    <p role="status">В текущей сессии обнаружен вход. Другая попытка входа или переключение аккаунта не подтверждены.</p>
+}
+else if (_awaitingCode)
+{
+    @if (!string.IsNullOrEmpty(_status))
+    {
+        <p role="status">@_status</p>
+    }
+    <ConfirmationForm OnSubmit="ConfirmationHandler" OnResend="ResendHandler" ErrorMessage="@_message" />
+}
+else
+{
+    <nav aria-label="Действия аккаунта">
+        <button type="button" disabled="@_busy" @onclick="ShowSignIn">Вход</button>
+        <button type="button" disabled="@_busy" @onclick="ShowRegistration">Регистрация</button>
+    </nav>
+    @if (_registering)
+    {
+        @RegistrationNotice
+        <RegistrationForm OnSubmit="RegistrationHandler" ErrorMessage="@_message" />
+    }
+    else
+    {
+        <SignInForm OnSubmit="SignInHandler" ErrorMessage="@_message" />
+    }
+}
+
+@code {
+    private bool _registering;
+    private bool _awaitingCode;
+    private bool _completed;
+    private bool _alreadySignedIn;
+    private bool _blocked;
+    private bool _attemptsExhausted;
+    private bool _busy;
+    private string? _message;
+    private string? _status;
+
+    [Parameter] public Func<(string Login, string Email, string Password), Task<AccountInteractionOutcome>>? OnRegister { get; set; }
+    [Parameter] public Func<(string Identifier, string Password), Task<AccountInteractionOutcome>>? OnSignIn { get; set; }
+    [Parameter] public Func<string, Task<AccountInteractionOutcome>>? OnConfirm { get; set; }
+    [Parameter] public Func<Task<AccountInteractionOutcome>>? OnResend { get; set; }
+    [Parameter] public RenderFragment? RegistrationNotice { get; set; }
+    [Parameter] public EventCallback OnStageChanged { get; set; }
+    [Parameter] public bool InitiallyAwaitingCode { get; set; }
+
+    protected override void OnInitialized()
+    {
+        _awaitingCode = InitiallyAwaitingCode;
+        if (_awaitingCode)
+        {
+            _status = "Найдено незавершённое подтверждение текущей сессии.";
+        }
+    }
+
+    private Func<(string Login, string Email, string Password), Task>? RegistrationHandler =>
+        OnRegister is null ? null : RegisterAsync;
+
+    private Func<(string Identifier, string Password), Task>? SignInHandler =>
+        OnSignIn is null ? null : SignInAsync;
+
+    private Func<string, Task>? ConfirmationHandler =>
+        OnConfirm is null ? null : ConfirmAsync;
+
+    private Func<Task>? ResendHandler => OnResend is null ? null : ResendAsync;
+
+    private async Task ShowSignIn()
+    {
+        if (!_busy)
+        {
+            var changed = _registering;
+            _registering = false;
+            _message = null;
+            if (changed)
+            {
+                await OnStageChanged.InvokeAsync();
+            }
+        }
+    }
+
+    private async Task ShowRegistration()
+    {
+        if (!_busy)
+        {
+            var changed = !_registering;
+            _registering = true;
+            _message = null;
+            if (changed)
+            {
+                await OnStageChanged.InvokeAsync();
+            }
+        }
+    }
+
+    private Task RegisterAsync((string Login, string Email, string Password) values)
+    {
+        var callback = OnRegister;
+        return callback is null ? Task.CompletedTask : RunAsync(() => callback(values), false);
+    }
+
+    private Task SignInAsync((string Identifier, string Password) values)
+    {
+        var callback = OnSignIn;
+        return callback is null ? Task.CompletedTask : RunAsync(() => callback(values), false);
+    }
+
+    private Task ConfirmAsync(string code)
+    {
+        var callback = OnConfirm;
+        return callback is null ? Task.CompletedTask : RunAsync(() => callback(code), true);
+    }
+
+    private Task ResendAsync()
+    {
+        var callback = OnResend;
+        return callback is null ? Task.CompletedTask : RunAsync(callback, false);
+    }
+
+    private async Task RunAsync(Func<Task<AccountInteractionOutcome>> callback, bool isConfirmation)
+    {
+        if (_busy || _blocked || _attemptsExhausted || _completed || _alreadySignedIn)
+        {
+            return;
+        }
+
+        _busy = true;
+        _message = null;
+        _status = null;
+        await InvokeAsync(StateHasChanged);
+        try
+        {
+            var outcome = await callback();
+            switch (outcome)
+            {
+                case AccountInteractionOutcome.AwaitingCode when !isConfirmation:
+                    _awaitingCode = true;
+                    _status = "Запрос обработан. Доставка письма не подтверждена.";
+                    break;
+                case AccountInteractionOutcome.Rejected:
+                    _message = "Не удалось выполнить действие. Проверьте данные.";
+                    break;
+                case AccountInteractionOutcome.RetryLater:
+                    _message = "Действие временно недоступно. Попробуйте позже.";
+                    break;
+                case AccountInteractionOutcome.Confirmed when isConfirmation:
+                    _completed = true;
+                    break;
+                case AccountInteractionOutcome.AlreadySignedIn when !isConfirmation && !_awaitingCode:
+                    _alreadySignedIn = true;
+                    break;
+                case AccountInteractionOutcome.AttemptsExhausted when isConfirmation:
+                    _attemptsExhausted = true;
+                    break;
+                default:
+                    _blocked = true;
+                    break;
+            }
+        }
+        catch (Exception)
+        {
+            _blocked = true;
+        }
+        finally
+        {
+            _busy = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+}

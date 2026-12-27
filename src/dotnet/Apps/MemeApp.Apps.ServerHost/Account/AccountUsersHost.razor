@@ -1,0 +1,43 @@
+@using ActualLab.Fusion
+@using ActualLab.Fusion.Authentication
+@using ActualLab.Fusion.Blazor
+@using Microsoft.AspNetCore.Components
+@inherits ComputedStateComponent<SessionAuthInfo?>
+@inject ISessionResolver SessionResolver
+@inject IAuth Auth
+
+@{
+    var isInitial = State.IsInitial(out var authInfo, out var error);
+}
+@if (isInitial)
+{
+    <p role="status">Проверяется состояние текущей сессии.</p>
+}
+else if (error is not null)
+{
+    <p role="alert">Не удалось определить состояние текущей сессии.</p>
+}
+else if (authInfo?.IsAuthenticated() == true)
+{
+    <p role="status">В текущей сессии обнаружен вход. Это не подтверждает другую попытку входа или переключение аккаунта.</p>
+    <p>Идентификатор текущего аккаунта: @authInfo.UserId</p>
+}
+else
+{
+    <AccountUsersForm RegistrationEmailAllowed="RegistrationEmailAllowed" />
+}
+
+@code {
+    [Parameter] public Func<string, bool>? RegistrationEmailAllowed { get; set; }
+
+    protected override async Task<SessionAuthInfo?> ComputeState(CancellationToken cancellationToken)
+    {
+        if (!SessionResolver.HasSession)
+        {
+            throw new InvalidOperationException("The circuit session is unavailable.");
+        }
+
+        var session = await SessionResolver.GetSession(cancellationToken).ConfigureAwait(false);
+        return await Auth.GetAuthInfo(session, cancellationToken).ConfigureAwait(false);
+    }
+}

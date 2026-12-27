@@ -1,0 +1,66 @@
+@using ActualLab.Fusion
+@using ActualLab.CommandR
+@using ActualLab.Fusion.Authentication
+@using MemeApp.Apps.ServerHost.Account
+@using MemeApp.Users.Core
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Web
+@inject ISessionResolver SessionResolver
+@inject ICommander Commander
+@inject LocalConfirmationTracker Tracker
+@inject LocalPendingConfirmationReader PendingReader
+
+<h1>Локальная разработка аккаунтов</h1>
+<p>Только изолированные данные и адреса example.invalid. Это не production-вход.</p>
+<p>Для подтверждения используйте заранее заданный локальный код из конфигурации запуска.</p>
+
+@if (SessionResolver.HasSession)
+{
+    <AccountUsersHost RegistrationEmailAllowed="LocalSyntheticEmail.IsAllowed" />
+}
+else
+{
+    <p role="alert">Не удалось привязать локальную сессию к интерактивному соединению.</p>
+}
+
+<button type="button" disabled="@_signingOut" @onclick="SignOutAsync">Локальный выход с этого устройства</button>
+@if (_signOutFailed)
+{
+    <p role="alert">Не удалось подтвердить локальный выход.</p>
+}
+
+@code {
+    private bool _signingOut;
+    private bool _signOutFailed;
+
+    private async Task SignOutAsync()
+    {
+        if (_signingOut || !SessionResolver.HasSession)
+        {
+            return;
+        }
+
+        _signingOut = true;
+        _signOutFailed = false;
+        try
+        {
+            var session = await SessionResolver.GetSession();
+            var pending = await PendingReader.GetAllAsync(session);
+            foreach (var challenge in pending)
+            {
+                Tracker.Retire(challenge.ChallengeId);
+            }
+
+            await Commander.Call(new Auth_SignOut(session));
+        }
+        catch (Exception)
+        {
+            _signOutFailed = true;
+        }
+        finally
+        {
+            _signingOut = false;
+        }
+    }
+
+}

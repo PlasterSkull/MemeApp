@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Linq.Expressions;
 using System.Security.Cryptography;
 using System.Text;
@@ -23,10 +22,7 @@ internal partial class MemeUserBackendService
         DbMemeUserConfirmationChallenge challenge,
         CancellationToken cancellationToken)
     {
-        var digits = RandomNumberGenerator
-            .GetInt32(10_000)
-            .ToString("D4", CultureInfo.InvariantCulture);
-        var code = ConfirmationCode.New(digits);
+        var code = _codeGenerator.Generate();
         // A failed delivery must not activate a code. A cache outage leaves the attempt unusable.
         await _mailSender
             .SendCodeAsync(
@@ -65,14 +61,32 @@ internal partial class MemeUserBackendService
         if (!CryptographicOperations.FixedTimeEquals(expected, ComputeVerifier(code)))
         {
             // Independent statement: rejecting the command must not roll back a spent guess.
-            await readContext.ConfirmationChallenges
+            var updatedAttempts = await readContext.ConfirmationChallenges
                 .Where(ActiveAttempt(attempt))
+                .Where(challenge => challenge.AttemptsLeft > 1)
                 .ExecuteUpdateAsync(
                     update => update.SetProperty(
                         challenge => challenge.AttemptsLeft,
                         challenge => challenge.AttemptsLeft - 1),
                     cancellationToken)
                 .ConfigureAwait(false);
+            if (updatedAttempts == 1)
+            {
+                throw new ConfirmationCodeRejectedException();
+            }
+
+            var exhaustedAttempts = await readContext.ConfirmationChallenges
+                .Where(ActiveAttempt(attempt))
+                .Where(challenge => challenge.AttemptsLeft == 1)
+                .ExecuteUpdateAsync(
+                    update => update.SetProperty(challenge => challenge.AttemptsLeft, 0),
+                    cancellationToken)
+                .ConfigureAwait(false);
+            if (exhaustedAttempts == 1)
+            {
+                throw new ConfirmationAttemptsExhaustedException();
+            }
+
             throw InvalidConfirmation();
         }
         return attempt;

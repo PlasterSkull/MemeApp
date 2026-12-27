@@ -1,0 +1,170 @@
+@using ActualLab.CommandR
+@using ActualLab.Fusion
+@using ActualLab.Fusion.Authentication
+@using MemeApp.Apps.UI.Core.Account
+@using MemeApp.Apps.ServerHost.LocalAccount
+@using MemeApp.Users.Core
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Web
+@inject ICommander Commander
+@inject ISessionResolver SessionResolver
+@inject IAuth Auth
+@inject IServiceProvider Services
+
+@if (_restoring)
+{
+    <p role="status">Проверяется незавершённое подтверждение.</p>
+}
+else if (_restoreFailed)
+{
+    <p role="alert">Не удалось проверить незавершённое подтверждение.</p>
+}
+else if (_restoreChoices.Count > 1)
+{
+    <p>Выберите подтверждение, которое хотите продолжить:</p>
+    @foreach (var choice in _restoreChoices)
+    {
+        <button type="button" @onclick="() => RestoreChoiceAsync(choice)">
+            @(choice.IsSignUp ? "Регистрация" : "Вход"): @choice.Address
+        </button>
+    }
+}
+else
+{
+    <AccountFlow InitiallyAwaitingCode="_restored"
+                 OnRegister="RegisterAsync"
+                 OnSignIn="_adapter.SignInAsync"
+                 OnConfirm="ConfirmAsync"
+                 OnStageChanged="ClearRegistrationNotice">
+        <RegistrationNotice>
+            @if (_registrationEmailRejected)
+            {
+                <p role="alert">Для локальной регистрации используйте синтетический адрес example.invalid.</p>
+            }
+        </RegistrationNotice>
+    </AccountFlow>
+}
+
+@code {
+    private AccountUsersAdapter _adapter = null!;
+    private bool _registrationEmailRejected;
+    private bool _restoring = true;
+    private bool _restoreFailed;
+    private bool _restored;
+    private LocalPendingConfirmationReader? _pendingReader;
+    private LocalConfirmationTracker? _tracker;
+    private List<LocalPendingConfirmation> _restoreChoices = [];
+
+    [Parameter] public Func<string, bool>? RegistrationEmailAllowed { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _adapter = new AccountUsersAdapter(Commander, SessionResolver, Auth);
+        _pendingReader = Services.GetService<LocalPendingConfirmationReader>();
+        _tracker = Services.GetService<LocalConfirmationTracker>();
+        try
+        {
+            if (_pendingReader is not null && _tracker is not null && SessionResolver.HasSession)
+            {
+                var session = await SessionResolver.GetSession();
+                var candidates = await _pendingReader.GetAllAsync(session);
+                _restoreChoices = candidates
+                    .Where(pending => LocalSyntheticEmail.IsAllowed(pending.Address) &&
+                        _tracker.IsAvailable(pending.ChallengeId, pending.ExpiresAt))
+                    .ToList();
+                if (_restoreChoices.Count == 1)
+                {
+                    _adapter.RestorePending(session, _restoreChoices[0]);
+                    _restored = true;
+                }
+            }
+        }
+        catch (Exception)
+        {
+            _restoreFailed = true;
+        }
+        finally
+        {
+            _restoring = false;
+        }
+    }
+
+    private async Task RestoreChoiceAsync(LocalPendingConfirmation choice)
+    {
+        if (_restoring || _pendingReader is null || _tracker is null)
+        {
+            return;
+        }
+
+        _restoring = true;
+        try
+        {
+            var session = await SessionResolver.GetSession();
+            var current = await _pendingReader.GetAsync(session, choice.IsSignUp);
+            if (current?.ChallengeId != choice.ChallengeId ||
+                !LocalSyntheticEmail.IsAllowed(current.Address) ||
+                !_tracker.IsAvailable(current.ChallengeId, current.ExpiresAt))
+            {
+                _restoreFailed = true;
+                return;
+            }
+
+            _adapter.RestorePending(session, current);
+            _restoreChoices.Clear();
+            _restored = true;
+        }
+        catch (Exception)
+        {
+            _restoreFailed = true;
+        }
+        finally
+        {
+            _restoring = false;
+        }
+    }
+
+    private async Task<AccountInteractionOutcome> ConfirmAsync(string code)
+    {
+        if (_pendingReader is null || _tracker is null)
+        {
+            return await _adapter.ConfirmAsync(code);
+        }
+
+        if (_adapter.PendingIsSignUp is not bool isSignUp)
+        {
+            return AccountInteractionOutcome.Unknown;
+        }
+
+        var session = await SessionResolver.GetSession();
+        var pending = await _pendingReader.GetAsync(session, isSignUp);
+        if (pending is null ||
+            (_adapter.RestoredChallengeId is Guid restoredId && pending.ChallengeId != restoredId) ||
+            !LocalSyntheticEmail.IsAllowed(pending.Address) ||
+            !_tracker.TryAcquire(pending.ChallengeId, pending.ExpiresAt, out var lease))
+        {
+            return AccountInteractionOutcome.Unknown;
+        }
+
+        var outcome = await _adapter.ConfirmAsync(code, _pendingReader);
+        if (outcome == AccountInteractionOutcome.Rejected)
+        {
+            _tracker.ReleaseRejected(pending.ChallengeId, lease);
+        }
+
+        return outcome;
+    }
+
+    private void ClearRegistrationNotice() => _registrationEmailRejected = false;
+
+    private async Task<AccountInteractionOutcome> RegisterAsync((string Login, string Email, string Password) values)
+    {
+        _registrationEmailRejected = RegistrationEmailAllowed is not null && !RegistrationEmailAllowed(values.Email);
+        await InvokeAsync(StateHasChanged);
+        if (_registrationEmailRejected)
+        {
+            return AccountInteractionOutcome.Rejected;
+        }
+
+        return await _adapter.RegisterAsync(values);
+    }
+}

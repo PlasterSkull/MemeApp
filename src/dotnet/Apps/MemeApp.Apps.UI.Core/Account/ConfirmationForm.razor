@@ -1,0 +1,99 @@
+@using MemeApp.Users.Contracts
+@using Microsoft.AspNetCore.Components
+@using MudBlazor
+
+<form method="post" @onsubmit="SubmitAsync" @onsubmit:preventDefault novalidate>
+    <div>
+        <label for="@_codeId">Код подтверждения</label>
+        <input id="@_codeId" type="text" inputmode="numeric" autocomplete="one-time-code"
+               @bind="_code" disabled="@(_busy || _outcomeUnknown)"
+               aria-invalid="@(_showErrors && !ConfirmationCode.Validate(_code) ? "true" : "false")"
+               aria-describedby="@(_showErrors && !ConfirmationCode.Validate(_code) ? _codeErrorId : null)" />
+        @if (_showErrors && !ConfirmationCode.Validate(_code))
+        {
+            <p id="@_codeErrorId" role="alert">Введите четыре цифры кода.</p>
+        }
+    </div>
+    @if (_outcomeUnknown)
+    {
+        <p role="alert">Результат действия неизвестен. Для продолжения потребуется новый вход с паролем и новым кодом. Безопасное восстановление пока недоступно.</p>
+    }
+    @if (!string.IsNullOrEmpty(ErrorMessage))
+    {
+        <p role="alert">@ErrorMessage</p>
+    }
+    <MudButton ButtonType="ButtonType.Submit" Disabled="@(_busy || _outcomeUnknown || OnSubmit is null)">Подтвердить</MudButton>
+    <MudButton ButtonType="ButtonType.Button" Disabled="@(_busy || _outcomeUnknown || OnResend is null)" OnClick="ResendAsync">
+        Запросить новый код
+    </MudButton>
+</form>
+
+@code {
+    private readonly string _codeId = $"confirmation-code-{Guid.NewGuid():N}";
+    private readonly string _codeErrorId = $"confirmation-code-error-{Guid.NewGuid():N}";
+    private string _code = "";
+    private bool _showErrors;
+    private bool _busy;
+    private bool _outcomeUnknown;
+
+    [Parameter] public Func<string, Task>? OnSubmit { get; set; }
+    [Parameter] public Func<Task>? OnResend { get; set; }
+    [Parameter] public string? ErrorMessage { get; set; }
+
+    private async Task SubmitAsync()
+    {
+        var onSubmit = OnSubmit;
+        if (_busy || _outcomeUnknown || onSubmit is null)
+        {
+            return;
+        }
+
+        _showErrors = true;
+        if (!ConfirmationCode.Validate(_code))
+        {
+            return;
+        }
+
+        var code = _code;
+        _code = "";
+        _showErrors = false;
+        _busy = true;
+        try
+        {
+            await onSubmit(code);
+        }
+        catch (Exception)
+        {
+            _outcomeUnknown = true;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ResendAsync()
+    {
+        var onResend = OnResend;
+        if (_busy || _outcomeUnknown || onResend is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        _code = "";
+        _showErrors = false;
+        try
+        {
+            await onResend();
+        }
+        catch (Exception)
+        {
+            _outcomeUnknown = true;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}
