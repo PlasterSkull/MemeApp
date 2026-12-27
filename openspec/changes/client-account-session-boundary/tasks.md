@@ -135,6 +135,28 @@
   material and are not for publication; they were not deleted. The host,
   relay and new containers were stopped, leaving earlier resources untouched.
 
+  Reactive local follow-up: `ComputedStateComponent` observes the scoped
+  Fusion `IAuth.GetAuthInfo` result, and the dev-only current-session sign-out
+  uses `Auth_SignOut` without a kick-all option. In one isolated manual run,
+  two live circuits shared a browser session: registration confirmation in one
+  updated the other to the existing-session notice without reload, and local
+  sign-out in the other returned the first to its form without reload. A
+  second registration while the first circuit had an unsubmitted different
+  identifier replaced that form with the notice that another attempt or
+  account switch is not confirmed. This did not exercise a submitted
+  overlapping attempt, account change while already authenticated,
+  forced revocation, different device sessions, reconnect, multiple hosts or
+  authoritative freshness. The current account identifier was added after
+  that run and was only build-checked. No tests were run.
+
+  Additional retained resources: stopped network-none containers
+  `ma44iso-fcd9cce07327-pg` and `ma44iso-fcd9cce07327-cache`, Docker volume
+  `4b37507c770640a45345c4b73dd26c249fb43ee29146d3d47ed3620181e3ffa7`,
+  isolated Orca browser profile `2308b047-6d5f-42b5-91d6-7ddef7fe5365`,
+  and temporary relay manifest and host output in the opencode temp directory.
+  These may contain sensitive synthetic account or journal material and were
+  not deleted; the host and relay were stopped.
+
 ## 1. Decisions and review gates
 
 - [ ] 1.1 Obtain independent security review of the proposed result mapping,

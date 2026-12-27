@@ -1,9 +1,12 @@
 @using ActualLab.Fusion
+@using ActualLab.CommandR
+@using ActualLab.Fusion.Authentication
 @using MemeApp.Apps.ServerHost.Account
 @using Microsoft.AspNetCore.Components
 @using Microsoft.AspNetCore.Components.Web
 @inject ISessionResolver SessionResolver
 @inject LocalMailbox Mailbox
+@inject ICommander Commander
 
 <h1>Локальная разработка аккаунтов</h1>
 <p>Только изолированные данные и адреса example.invalid. Это не production-вход.</p>
@@ -15,6 +18,12 @@
 else
 {
     <p role="alert">Не удалось привязать локальную сессию к интерактивному соединению.</p>
+}
+
+<button type="button" disabled="@_signingOut" @onclick="SignOutAsync">Локальный выход с этого устройства</button>
+@if (_signOutFailed)
+{
+    <p role="alert">Не удалось подтвердить локальный выход.</p>
 }
 
 <label for="dev-mailbox">Синтетический адрес</label>
@@ -33,6 +42,32 @@ else if (_searched)
     private string _address = "";
     private string? _code;
     private bool _searched;
+    private bool _signingOut;
+    private bool _signOutFailed;
+
+    private async Task SignOutAsync()
+    {
+        if (_signingOut || !SessionResolver.HasSession)
+        {
+            return;
+        }
+
+        _signingOut = true;
+        _signOutFailed = false;
+        try
+        {
+            var session = await SessionResolver.GetSession();
+            await Commander.Call(new Auth_SignOut(session));
+        }
+        catch (Exception)
+        {
+            _signOutFailed = true;
+        }
+        finally
+        {
+            _signingOut = false;
+        }
+    }
 
     private void ReadMailbox()
     {

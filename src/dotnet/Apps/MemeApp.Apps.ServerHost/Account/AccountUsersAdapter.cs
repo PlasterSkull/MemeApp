@@ -135,18 +135,6 @@ internal sealed class AccountUsersAdapter(
             : AccountInteractionOutcome.Unknown;
     }
 
-    public async Task<bool> IsAlreadySignedInAsync()
-    {
-        if (!sessionResolver.HasSession)
-        {
-            return false;
-        }
-
-        var session = await sessionResolver.GetSession().ConfigureAwait(false);
-        var info = await auth.GetAuthInfo(session).ConfigureAwait(false);
-        return info?.IsAuthenticated() == true;
-    }
-
     private async Task<(Session? Session, bool AlreadySignedIn)> BeginAsync()
     {
         if (_blocked || _purpose != ConfirmationPurpose.None || !sessionResolver.HasSession)

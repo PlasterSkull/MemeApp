@@ -47,10 +47,16 @@ still a stub in the normal composition. A later isolated manual run exercised
 selected Users/Fusion paths, not the remaining security and lifecycle gates.
 The owner's choice is immediate sign-in following successful registration
 confirmation, with no second password or code, and session retention subject
-to the selected policy. The local adapter observes the current session before
-showing the form and can report an already-signed-in outcome if the session
-becomes authenticated before a start operation; cached `IAuth` is not proof of
-authoritative security or correct policy enforcement.
+to the selected policy. The local host observes the scoped session using
+Fusion's `ComputedStateComponent` and `IAuth.GetAuthInfo`, so Fusion
+invalidation can refresh the presentation without remounting. A positive
+observation shows the current account identifier and explicitly does not
+confirm a different attempt or account switch; a start operation can also
+report an existing session without claiming the attempted credentials
+succeeded. Errors do not become success. The form and adapter are recreated
+when signed-in state transitions back to anonymous. Cached `IAuth` and
+invalidation are not proof of authoritative freshness, race-free authorization,
+cross-process revocation or correct policy enforcement.
 
 For the closed dev flow, a `ConfirmationCodeRejectedException` distinguishes
 one narrow mismatch path: the independent failed-attempt decrement completed

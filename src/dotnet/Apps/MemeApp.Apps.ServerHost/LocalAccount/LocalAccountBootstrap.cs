@@ -1,6 +1,7 @@
 using System.Net;
 using System.Xml.Linq;
 using ActualLab.Fusion;
+using ActualLab.Fusion.Blazor;
 using ActualLab.Fusion.Server;
 using MemeApp.Common.HostModule;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
@@ -38,6 +39,7 @@ internal static class LocalAccountBootstrap
         builder.Services.Configure<KeyManagementOptions>(options => options.XmlRepository = new MemoryKeyRepository());
         builder.Services.AddRazorComponents().AddInteractiveServerComponents();
         var fusion = builder.Services.AddFusion();
+        fusion.AddBlazor();
         fusion.AddWebServer();
         var modules = ModulesKeeper.Create<LocalAccountModule>(
             builder,
